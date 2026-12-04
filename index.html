@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Platine</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&display=swap">
+<style>
+/* VOICE: sobre, calme, lisible de loin
+   IDEA: la pochette posée, le vinyle à moitié sorti qui tourne
+   PICTURE: pochette + disque, fond flouté qui ondule comme de la fumée
+   COLOUR and TYPE: couleurs de la pochette ; Figtree
+   LAYOUT: plein écran 16:9, disque à gauche, titre et barres à droite */
+:root{--u:min(1vh,.5625vw);--cover:none;color-scheme:dark}
+@media (orientation:portrait){:root{--u:.95vw}}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#121216;color:#f7f5f2;font:16px/1.45 Figtree,system-ui,sans-serif}
+body.idle{cursor:none}
+#gl,#bg{position:fixed;inset:0;width:100%;height:100%;display:block}
+#bg{display:none}
+body.no-gl #gl{display:none}
+body.no-gl #bg{display:block}
+.shade{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at 35% 50%,rgba(0,0,0,.05) 30%,rgba(0,0,0,.42)),rgba(0,0,0,.12)}
+.grain{position:fixed;inset:0;pointer-events:none;opacity:.045;background-size:128px}
+
+#np{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*7);padding:0 calc(var(--u)*8)}
+.fade{transition:opacity .45s ease}
+#np.swap .fade{opacity:0}
+
+/* pochette + vinyle */
+.rec{position:relative;flex:none;width:calc(var(--u)*82);height:calc(var(--u)*56)}
+.sleeve{position:absolute;left:0;top:0;z-index:2;width:calc(var(--u)*56);height:calc(var(--u)*56);border-radius:calc(var(--u)*.5);background:#26262b var(--cover) center/cover;box-shadow:0 calc(var(--u)*2.4) calc(var(--u)*6) rgba(0,0,0,.5)}
+.sleeve::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,rgba(255,255,255,.12),rgba(255,255,255,0) 32%,rgba(0,0,0,0) 72%,rgba(0,0,0,.16));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
+.vinyl{position:absolute;left:calc(var(--u)*30);top:calc(var(--u)*2);z-index:1;width:calc(var(--u)*52);height:calc(var(--u)*52);border-radius:50%;box-shadow:0 calc(var(--u)*1.6) calc(var(--u)*4) rgba(0,0,0,.5);transition:transform .55s cubic-bezier(.4,0,.2,1)}
+#np.swap .vinyl{transform:translateX(calc(var(--u)*-26))}
+.spin{position:absolute;inset:0;border-radius:50%;animation:rot 2.6s linear infinite;background:
+ radial-gradient(circle closest-side,#0b0b0d 0 41%,transparent 41.4% 95%,#242427 95.3% 96.6%,#0a0a0b 96.9%),
+ radial-gradient(circle closest-side,transparent 0 57.6%,rgba(255,255,255,.05) 57.8% 58.6%,transparent 58.8% 70.6%,rgba(255,255,255,.05) 70.8% 71.6%,transparent 71.8% 83.6%,rgba(255,255,255,.05) 83.8% 84.6%,transparent 84.8%),
+ repeating-radial-gradient(circle closest-side,#0c0c0e 0,#1a1a1d 1.4px,#0c0c0e 2.8px)}
+body.paused .spin{animation-play-state:paused}
+@keyframes rot{to{transform:rotate(360deg)}}
+.label{position:absolute;inset:32.5%;border-radius:50%;background:#333 var(--cover) center/cover;box-shadow:0 0 0 calc(var(--u)*.25) rgba(0,0,0,.55)}
+.sheen{position:absolute;inset:0;border-radius:50%;pointer-events:none;background:conic-gradient(from 25deg,rgba(255,255,255,0),rgba(255,255,255,.13) 24deg,rgba(255,255,255,0) 52deg 180deg,rgba(255,255,255,.08) 206deg,rgba(255,255,255,0) 234deg);-webkit-mask:radial-gradient(circle closest-side,transparent 35.3%,#000 35.8%);mask:radial-gradient(circle closest-side,transparent 35.3%,#000 35.8%)}
+.pin{position:absolute;left:48.6%;top:48.6%;width:2.8%;height:2.8%;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fbfbfb,#9a9ca1 55%,#3f4146)}
+
+/* titre, artiste, barres */
+.meta{width:calc(var(--u)*62);text-shadow:0 1px 18px rgba(0,0,0,.3)}
+.meta h1{margin:0;font-weight:700;font-size:calc(var(--u)*6.4);line-height:1.05;letter-spacing:-.02em;text-wrap:balance;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.meta .a{margin-top:calc(var(--u)*1.8);font-size:calc(var(--u)*3);font-weight:500;opacity:.85}
+.eq{display:flex;align-items:center;gap:calc(var(--u)*.65);height:calc(var(--u)*5);margin-top:calc(var(--u)*4)}
+.eq i{width:calc(var(--u)*.85);height:100%;border-radius:99px;background:var(--acc,#fff);transition:background-color 1s ease,transform .5s ease;animation:e1 .9s ease-in-out infinite alternate}
+.eq i:nth-child(2){animation-name:e2;animation-duration:.72s}
+.eq i:nth-child(3){animation-name:e3;animation-duration:1.04s}
+.eq i:nth-child(4){animation-name:e2;animation-duration:.86s;animation-delay:-.3s}
+.eq i:nth-child(5){animation-name:e1;animation-duration:.68s;animation-delay:-.5s}
+@keyframes e1{0%{transform:scaleY(.25)}35%{transform:scaleY(.85)}70%{transform:scaleY(.45)}100%{transform:scaleY(1)}}
+@keyframes e2{0%{transform:scaleY(.9)}40%{transform:scaleY(.3)}75%{transform:scaleY(.7)}100%{transform:scaleY(.4)}}
+@keyframes e3{0%{transform:scaleY(.5)}30%{transform:scaleY(1)}65%{transform:scaleY(.3)}100%{transform:scaleY(.75)}}
+body.paused .eq i{animation:none;transform:scaleY(.2)}
+body.nomusic .eq{visibility:hidden}
+
+/* menu, messages, connexion */
+#bar{position:fixed;left:50%;bottom:24px;z-index:5;display:flex;gap:4px;padding:6px;border-radius:28px;background:rgba(14,14,17,.66);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);opacity:0;transform:translate(-50%,16px);transition:opacity .3s,transform .3s;pointer-events:none}
+#bar.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+#bar button{min-height:44px;padding:0 18px;border:0;border-radius:22px;background:transparent;color:#fff;font:600 15px Figtree,sans-serif;cursor:pointer}
+#bar button:focus{outline:2px solid #fff;outline-offset:1px;background:rgba(255,255,255,.14)}
+#toast{position:fixed;top:28px;left:50%;z-index:8;transform:translateX(-50%);padding:9px 18px;border-radius:20px;background:rgba(14,14,17,.7);font:600 15px Figtree,sans-serif;opacity:0;transition:opacity .3s;pointer-events:none;white-space:nowrap}
+#toast.show{opacity:1}
+#status{position:fixed;top:20px;right:24px;z-index:5;font:500 13px Figtree,sans-serif;opacity:.8}
+#status:empty{display:none}
+#setup{display:none;position:fixed;inset:0;z-index:6;place-items:center;padding:16px;background:rgba(0,0,0,.45)}
+body.show-setup #setup{display:grid}
+.card{width:min(580px,100%);max-height:100%;overflow:auto;padding:28px;border-radius:20px;background:rgba(16,16,19,.88);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.card h2{margin:0 0 6px;font:700 34px/1.1 Figtree,sans-serif;letter-spacing:-.01em}
+.card p{margin:0 0 8px;color:rgba(247,245,242,.78)}
+.card label{display:block;margin:18px 0 6px;font-size:14px;font-weight:600}
+.uri{display:flex;gap:8px;align-items:center}
+code{flex:1;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.08);font:14px/1.35 ui-monospace,Menlo,monospace;overflow-wrap:anywhere}
+.card input{width:100%;min-height:48px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.06);color:#fff;font:16px ui-monospace,Menlo,monospace}
+.card button{min-height:48px;padding:0 18px;border:0;border-radius:12px;font:600 16px Figtree,sans-serif;cursor:pointer}
+.card :focus{outline:2px solid #fff;outline-offset:2px}
+.primary{width:100%;margin-top:18px;background:#f7f5f2;color:#111}
+.ghost{width:100%;margin-top:10px;background:rgba(255,255,255,.1);color:#fff}
+.small{min-height:40px!important;background:rgba(255,255,255,.12);color:#fff}
+.ok{margin-top:16px!important;font-weight:600;color:#fff!important}
+.err{margin-top:12px!important;font-size:14px;color:#ff9b8a!important}
+.err:empty{display:none}
+body:not(.m-live) .only-live,body.m-live .only-off{display:none}
+@media (prefers-reduced-motion:reduce){.eq i{animation:none}.vinyl{transition:none}}
+</style>
+</head>
+<body class="paused nomusic">
+<canvas id="gl"></canvas><canvas id="bg" width="160" height="90"></canvas>
+<div class="shade"></div><div class="grain"></div>
+
+<main id="np">
+ <div class="rec">
+  <div class="vinyl"><div class="spin"><div class="label"></div></div><div class="sheen"></div><div class="pin"></div></div>
+  <div class="sleeve fade"></div>
+ </div>
+ <div class="meta fade">
+  <h1 data-f="title"></h1>
+  <div class="a" data-f="artist"></div>
+  <div class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+ </div>
+</main>
+
+<div id="bar"><button id="b-spot">Spotify</button><button id="b-fs">Plein écran</button></div>
+<div id="toast"></div><div id="status"></div>
+
+<div id="setup"><div class="card">
+ <h2>Platine</h2>
+ <p>Ta musique Spotify en grand sur la télé, avec un fond aux couleurs de la pochette.</p>
+ <div class="only-off">
+  <label>1. Adresse de redirection à déclarer dans ton appli Spotify</label>
+  <div class="uri"><code id="uri"></code><button class="small" id="copy">Copier</button></div>
+  <label for="cid">2. Client ID de ton appli Spotify</label>
+  <input id="cid" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="32 caractères">
+  <button class="primary" id="go">Connecter Spotify</button>
+  <button class="ghost" id="demo">Voir la démo</button>
+ </div>
+ <p class="ok only-live">Spotify est connecté.</p>
+ <button class="ghost only-live" id="out">Se déconnecter de Spotify</button>
+ <button class="ghost" id="close">Fermer</button>
+ <p class="err" id="err"></p>
+</div></div>
+
+<script>
+{
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],B=document.body;
+const store={get(k){try{return localStorage.getItem('platine.'+k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem('platine.'+k):localStorage.setItem('platine.'+k,v)}catch(e){}}};
+const CLIENT_ID='fe1093d1bf8d4a6295a2a6ae1a3145d1'; // Client ID de l'appli Spotify « Platine »
+const Q=new URLSearchParams(location.search),REDIRECT=location.origin+location.pathname.replace(/index\.html?$/,'');
+const AUTH='https://accounts.spotify.com/authorize',TOKEN='https://accounts.spotify.com/api/token',API='https://api.spotify.com/v1';
+const SCOPES='user-read-currently-playing user-read-playback-state';
+const FRAMED=(()=>{try{return window.top!==window}catch(e){return true}})();
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let conn='none',timer=0,demoT=0,demoI=0,errs=0,seq=0,curId=null;
+let pb={pos:0,at:performance.now(),playing:false,dur:0};
+let tt;function toast(m,ms=1800){const e=$('#toast');e.textContent=m;e.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('show'),ms)}
+const setStatus=m=>{$('#status').textContent=m||''},err=m=>{$('#err').textContent=m||''};
+
+/* ---------- couleurs de la pochette ---------- */
+const hsl=([r,g,b])=>{r/=255;g/=255;b/=255;const M=Math.max(r,g,b),m=Math.min(r,g,b),l=(M+m)/2;let h=0,s=0;if(M!==m){const d=M-m;s=l>.5?d/(2-M-m):d/(M+m);h=M===r?(g-b)/d+(g<b?6:0):M===g?(b-r)/d+2:(r-g)/d+4;h/=6}return[h,s,l]};
+const rgb=(h,s,l)=>{const f=n=>{const k=(n+h*12)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1))))};return[f(0),f(8),f(4)]};
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+function tune(avg,cols){const[h,s]=hsl(avg);return[rgb(h,Math.min(.45,s),.08),...cols.map(c=>{const[h2,s2,l2]=hsl(c);return rgb(h2,Math.min(1,s2*1.05),Math.max(.22,Math.min(.52,l2)))})]}
+function extract(img){
+ try{
+  const c=document.createElement('canvas');c.width=c.height=48;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0,48,48);
+  const d=x.getImageData(0,0,48,48).data,bins=new Map(),avg=[0,0,0];
+  for(let i=0;i<d.length;i+=4){const r=d[i],g=d[i+1],b=d[i+2];avg[0]+=r;avg[1]+=g;avg[2]+=b;const k=(r>>4)<<8|(g>>4)<<4|b>>4;let e=bins.get(k);if(!e)bins.set(k,e=[0,0,0,0]);e[0]+=r;e[1]+=g;e[2]+=b;e[3]++}
+  for(let i=0;i<3;i++)avg[i]/=d.length/4;
+  const list=[...bins.values()].map(e=>{const c=[e[0]/e[3],e[1]/e[3],e[2]/e[3]],[,s,l]=hsl(c);return{c,w:e[3]*(.3+s*1.3)*(l<.08||l>.93?.2:1)}}).sort((a,b)=>b.w-a.w);
+  const pick=[];for(const it of list){if(pick.every(p=>dist(p,it.c)>60))pick.push(it.c);if(pick.length===5)break}
+  for(let i=pick.length;i<5;i++){const[h,s,l]=hsl(pick[i%Math.max(1,pick.length)]||avg);pick.push(rgb((h+.06*i)%1,s,Math.max(.2,l*.8)))}
+  return tune(avg,pick);
+ }catch(e){return null}
+}
+function fallback(id){let h=0;for(const ch of String(id))h=(h*31+ch.charCodeAt(0))>>>0;const hue=(h%360)/360;return tune(rgb(hue,.4,.3),[0,.08,.5,.92,.16].map((o,i)=>rgb((hue+o)%1,.5,.3+i*.04)))}
+function accent(pal){let best=pal[1],bs=-1;for(const c of pal.slice(1)){const[,s,l]=hsl(c);const sc=s*(1-Math.abs(l-.45));if(sc>bs){bs=sc;best=c}}const[h,s]=hsl(best);return`rgb(${rgb(h,Math.min(1,s*1.15+.1),.7)})`}
+
+/* ---------- fond : pochette floutée qui ondule (WebGL), sinon nappes 2D ---------- */
+function bgTexture(img,cleanImg,pal){
+ const c=document.createElement('canvas');c.width=c.height=64;const x=c.getContext('2d');
+ if(img&&cleanImg){x.filter='blur(3px) saturate(1.35)';x.drawImage(img,-8,-8,80,80);x.filter='none'}
+ else{x.fillStyle=`rgb(${pal[0]})`;x.fillRect(0,0,64,64);[[12,14],[52,18],[30,40],[8,56],[56,54]].forEach(([px,py],i)=>{const g=x.createRadialGradient(px,py,0,px,py,34);g.addColorStop(0,`rgba(${pal[1+i]},.95)`);g.addColorStop(1,`rgba(${pal[1+i]},0)`);x.fillStyle=g;x.fillRect(0,0,64,64)})}
+ return c;
+}
+const GL=(()=>{
+ const cv=$('#gl');let gl=null;
+ try{gl=cv.getContext('webgl',{antialias:false,alpha:false,depth:false,stencil:false})||cv.getContext('experimental-webgl')}catch(e){}
+ if(!gl)return null;
+ const vs='attribute vec2 p;varying vec2 v;void main(){v=p*.5+.5;gl_Position=vec4(p,0.,1.);}';
+ const fs=`#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
+varying vec2 v;uniform sampler2D A,C;uniform float m,t,asp;
+float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
+float fb(vec2 p){float s=0.,a=.5;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+vec2(1.7,9.2);a*=.5;}return s;}
+void main(){
+ vec2 p=vec2(v.x*asp,v.y)*1.4;float k=t*.045;
+ vec2 q=vec2(fb(p+vec2(0.,k)),fb(p+vec2(5.2,1.3)-k));
+ vec2 r=vec2(fb(p+2.6*q+vec2(1.7,9.2)+k*1.4),fb(p+2.6*q+vec2(8.3,2.8)-k*1.2));
+ vec2 u=.5+(v-.5)*.78+(r-.5)*.55;
+ vec3 c=mix(texture2D(A,u).rgb,texture2D(C,u).rgb,m);
+ float s=fb(p*1.2+r*1.8-k);
+ c*=.7+.55*s;
+ c*=mix(.5,1.,smoothstep(1.2,.2,length((v-.5)*vec2(asp*.8,1.))));
+ gl_FragColor=vec4(c*.8,1.);
+}`;
+ try{
+  const sh=(ty,src)=>{const o=gl.createShader(ty);gl.shaderSource(o,src);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(o));return o};
+  const pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,vs));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,fs));gl.linkProgram(pr);
+  if(!gl.getProgramParameter(pr,gl.LINK_STATUS))throw new Error('link');gl.useProgram(pr);
+  gl.bindBuffer(gl.ARRAY_BUFFER,gl.createBuffer());gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),gl.STATIC_DRAW);
+  const loc=gl.getAttribLocation(pr,'p');gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,2,gl.FLOAT,false,0,0);
+  const U=k=>gl.getUniformLocation(pr,k),uM=U('m'),uT=U('t'),uAsp=U('asp');gl.uniform1i(U('A'),0);gl.uniform1i(U('C'),1);
+  const mk=()=>{const o=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,o);for(const[a,b]of[[gl.TEXTURE_MIN_FILTER,gl.LINEAR],[gl.TEXTURE_MAG_FILTER,gl.LINEAR],[gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE],[gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE]])gl.texParameteri(gl.TEXTURE_2D,a,b);return o};
+  let tA=mk(),tC=mk(),mx=1;
+  const up=(o,c)=>{gl.bindTexture(gl.TEXTURE_2D,o);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,c)};
+  const size=()=>{const w=Math.min(480,Math.max(96,Math.round(innerWidth/4)));cv.width=w;cv.height=Math.max(54,Math.round(w*innerHeight/innerWidth));gl.viewport(0,0,cv.width,cv.height)};
+  size();addEventListener('resize',size);
+  return{
+   set(c){if(mx>=.5){const o=tA;tA=tC;tC=o}up(tC,c);mx=0},
+   draw(t,dt){mx=Math.min(1,mx+dt/2.4);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,tA);gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,tC);gl.uniform1f(uM,mx*mx*(3-2*mx));gl.uniform1f(uT,t%7200);gl.uniform1f(uAsp,innerWidth/innerHeight);gl.drawArrays(gl.TRIANGLE_STRIP,0,4)}
+  };
+ }catch(e){console.warn('WebGL indisponible, fond 2D',e);return null}
+})();
+if(!GL)B.classList.add('no-gl');
+// secours 2D : nappes de couleur lentes
+const bg=$('#bg'),bx=bg.getContext('2d');
+let cur=fallback('platine'),tgt=cur.map(c=>c.slice());
+const BL=[0,1,2,3,4].map(i=>({fx:.008+i*.0026,fy:.0065+i*.002,fr:.009+i*.0015,px:i*1.7,py:i*2.9+1,r:.44+(i%3)*.08}));
+function drawBg(t){
+ const W=160,H=90,[b,...cs]=cur,T=6.2832;
+ bx.fillStyle=`rgb(${b.map(Math.round)})`;bx.fillRect(0,0,W,H);
+ cs.forEach((c,i)=>{const p=BL[i],x=W*(.5+.36*Math.sin(t*p.fx*T+p.px)+.12*Math.sin(t*p.fx*14.4+p.py)),y=H*(.5+.34*Math.cos(t*p.fy*T+p.py)+.1*Math.sin(t*p.fy*10.7+p.px)),r=W*(p.r+.07*Math.sin(t*p.fr*T+p.px)),g=bx.createRadialGradient(x,y,0,x,y,r),s=c.map(Math.round).join(',');
+  g.addColorStop(0,`rgba(${s},.85)`);g.addColorStop(.55,`rgba(${s},.38)`);g.addColorStop(1,`rgba(${s},0)`);bx.fillStyle=g;bx.fillRect(0,0,W,H)});
+}
+let last=0;
+function frame(now){
+ requestAnimationFrame(frame);if(now-last<33)return;
+ const dt=Math.min(.25,(now-last)/1000);last=now;
+ if(GL)GL.draw(now/1000,dt);
+ else{const k=1-Math.exp(-dt*1.2);cur=cur.map((c,i)=>c.map((v,j)=>v+(tgt[i][j]-v)*k));drawBg(now/1000)}
+}
+
+/* ---------- morceau en cours ---------- */
+const DEF=(()=>{const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d'),g=x.createLinearGradient(0,0,256,256);g.addColorStop(0,'#3a3a44');g.addColorStop(1,'#18181d');x.fillStyle=g;x.fillRect(0,0,256,256);x.strokeStyle='rgba(255,255,255,.16)';x.lineWidth=3;x.beginPath();x.arc(128,128,46,0,Math.PI*2);x.stroke();x.beginPath();x.arc(128,128,6,0,Math.PI*2);x.stroke();return c.toDataURL('image/png')})();
+function fill(f,v){$$(`[data-f=${f}]`).forEach(e=>e.textContent=v)}
+const posNow=()=>Math.min(pb.dur||0,pb.pos+(pb.playing?performance.now()-pb.at:0));
+function setPlay(playing,pos,dur){pb={pos:pos||0,at:performance.now(),playing:!!playing,dur:dur||0};B.classList.toggle('paused',!playing)}
+function loadImg(src){return new Promise(res=>{if(!src)return res(null);const a=new Image();a.crossOrigin='anonymous';a.onload=()=>res(a);a.onerror=()=>{const b=new Image();b.onload=()=>res(b);b.onerror=()=>res(null);b.src=src};a.src=src})}
+async function showTrack(t){
+ curId=t.id;const my=++seq,src=t.url||DEF,img=await loadImg(src);if(my!==seq)return;
+ const ex=img&&extract(img),pal=ex||fallback(t.id),np=$('#np');
+ np.classList.add('swap');await wait(500);if(my!==seq)return;
+ B.style.setProperty('--cover',img?`url("${src.replace(/["\\\s]/g,'')}")`:'none');
+ fill('title',t.title);fill('artist',t.artist);B.classList.toggle('nomusic',!!t.idle);
+ const acc=accent(pal);$$('.eq i').forEach(i=>i.style.backgroundColor=acc);
+ if(GL)GL.set(bgTexture(img,!!ex,pal));tgt=pal;
+ np.classList.remove('swap');
+}
+const IDLE={id:'idle',idle:true,title:'Rien en lecture',artist:'Lance un son sur Spotify',url:''};
+function idle(){setPlay(false,posNow(),pb.dur);if(!curId)showTrack(IDLE)}
+
+/* ---------- Spotify : connexion PKCE ---------- */
+function rand(n){const a=new Uint8Array(n),cs='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~';crypto.getRandomValues(a);return[...a].map(b=>cs[b%cs.length]).join('')}
+async function challenge(v){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v));return btoa(String.fromCharCode(...new Uint8Array(h))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+async function login(){
+ const cid=$('#cid').value.trim();
+ if(FRAMED){err('Ici c’est l’aperçu : la connexion se fait depuis ta page GitHub Pages, sur la TV.');return}
+ if(!/^[0-9a-f]{32}$/i.test(cid)){err('Le Client ID fait 32 caractères (chiffres et lettres de a à f).');return}
+ if(!window.crypto||!crypto.subtle){err('Cette page doit être ouverte en https.');return}
+ store.set('cid',cid);const v=rand(64),st=rand(16);store.set('verifier',v);store.set('state',st);
+ location.href=AUTH+'?'+new URLSearchParams({response_type:'code',client_id:cid,scope:SCOPES,code_challenge_method:'S256',code_challenge:await challenge(v),redirect_uri:REDIRECT,state:st});
+}
+function explain(j){const d=String(j.error_description||j.error||'').toLowerCase();
+ if(d.includes('redirect'))return'L’adresse de redirection ne correspond pas : copie exactement celle affichée ci-dessus dans les réglages de ton appli Spotify.';
+ if(d.includes('client'))return'Client ID refusé par Spotify : vérifie-le dans ton tableau de bord.';
+ return'Spotify a refusé la connexion ('+(j.error_description||j.error||'erreur inconnue')+').'}
+function saveTokens(j){store.set('at',j.access_token);store.set('exp',String(Date.now()+(j.expires_in||3600)*1000));if(j.refresh_token)store.set('rt',j.refresh_token)}
+async function handleCallback(){
+ if(!Q.has('code')&&!Q.has('error'))return;
+ history.replaceState(null,'',REDIRECT);
+ if(Q.get('error')){err(Q.get('error')==='access_denied'?'Connexion annulée.':'Connexion refusée : '+Q.get('error'));return}
+ if(Q.get('state')!==store.get('state')){err('Réponse inattendue de Spotify : relance la connexion.');return}
+ const r=await fetch(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:Q.get('code'),redirect_uri:REDIRECT,client_id:store.get('cid')||'',code_verifier:store.get('verifier')||''})});
+ const j=await r.json().catch(()=>({}));
+ if(!r.ok){err(explain(j));return}
+ saveTokens(j);store.set('verifier',null);store.set('state',null);
+}
+let refreshing=null;
+function refresh(){return refreshing||(refreshing=doRefresh().finally(()=>{refreshing=null}))}
+async function doRefresh(){
+ const rt=store.get('rt'),cid=store.get('cid');if(!rt||!cid){logout();throw{auth:1}}
+ const r=await fetch(TOKEN,{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'refresh_token',refresh_token:rt,client_id:cid})});
+ const j=await r.json().catch(()=>({}));
+ if(r.status===400||r.status===401){logout('La session Spotify a expiré : reconnecte-toi.');throw{auth:1}}
+ if(!r.ok)throw new Error('refresh '+r.status);
+ saveTokens(j);
+}
+function setConn(c){conn=c;B.classList.toggle('m-live',c==='live')}
+function logout(msg){['at','rt','exp'].forEach(k=>store.set(k,null));clearTimeout(timer);setConn('none');if(msg)openSetup(msg)}
+async function api(path){
+ if(Date.now()>(+store.get('exp')||0)-60000)await refresh();
+ const go=()=>fetch(API+path,{headers:{Authorization:'Bearer '+store.get('at')},cache:'no-store'});
+ let r=await go();if(r.status===401){await refresh();r=await go()}return r;
+}
+
+/* ---------- Spotify : suivi du morceau ---------- */
+function handle(j){
+ const it=j&&j.item;if(!it){idle();return 4000}
+ const ep=it.type==='episode',imgs=(ep?(it.images&&it.images.length?it.images:it.show&&it.show.images):it.album&&it.album.images)||[],id=it.id||it.uri||it.name;
+ setPlay(j.is_playing,j.progress_ms,it.duration_ms);
+ if(id!==curId)showTrack({id,title:it.name||'',artist:ep?((it.show&&it.show.name)||''):(it.artists||[]).map(a=>a.name).join(', '),url:(imgs[0]&&imgs[0].url)||''});
+ if(!j.is_playing)return 3000;
+ const rem=(it.duration_ms||0)-(j.progress_ms||0);return rem>0&&rem<1500?Math.max(250,rem+300):1500;
+}
+async function poll(){
+ if(conn!=='live')return;let next=5000;
+ try{
+  const r=await api('/me/player/currently-playing?additional_types=episode');if(conn!=='live')return;
+  if(r.status===204||r.status===202){idle();errs=0;setStatus('');next=4000}
+  else if(r.status===429){next=((+r.headers.get('Retry-After'))||5)*1000+500;setStatus('Spotify demande de ralentir…')}
+  else if(r.status===403){next=15000;setStatus('Spotify refuse l’accès : vérifie ton abonnement Premium et ton appli')}
+  else if(!r.ok){next=Math.min(30000,3000*++errs);setStatus('Spotify ne répond pas, nouvel essai…')}
+  else{const j=await r.json();errs=0;setStatus('');next=handle(j)}
+ }catch(e){if(e&&e.auth)return;next=Math.min(30000,2000*++errs);setStatus('Connexion perdue, nouvel essai…')}
+ if(document.hidden)next=Math.max(next,15000);
+ clearTimeout(timer);timer=setTimeout(poll,next);
+}
+function startLive(){clearTimeout(demoT);setConn('live');closeSetup();wake();clearTimeout(timer);poll()}
+
+/* ---------- démo (aperçu sans Spotify) ---------- */
+const DEMO=[
+ {title:'Néons de minuit',artist:'Les Ondes',pal:['#1b0f3a','#e0347a','#29d3e6']},
+ {title:'Marée basse',artist:'Kaïra',pal:['#0f4c4f','#e9c891','#d77b2f']},
+ {title:'Velours',artist:'Studio Lune',pal:['#3a0a14','#b3263d','#f2a1a8']}];
+function makeCover(d,i){
+ const c=document.createElement('canvas'),S=512;c.width=c.height=S;const x=c.getContext('2d'),[a,b,e]=d.pal;
+ const g=x.createLinearGradient(0,0,S,S);g.addColorStop(0,a);g.addColorStop(1,b);x.fillStyle=g;x.fillRect(0,0,S,S);x.fillStyle=e;x.strokeStyle=e;
+ if(i===0){x.beginPath();x.arc(S*.5,S*.55,S*.3,0,Math.PI*2);x.fill();x.fillStyle=a;for(let k=0;k<7;k++)x.fillRect(0,S*.56+k*S*.045,S,S*.012+k*1.8)}
+ else if(i===1){x.lineWidth=S*.035;for(let k=1;k<9;k++){x.beginPath();x.arc(S*.15,S*.9,k*S*.12,-Math.PI/2,0);x.stroke()}}
+ else{x.lineWidth=S*.02;for(let k=0;k<14;k++){x.globalAlpha=.25+k/20;x.beginPath();for(let X=0;X<=S;X+=8){const Y=S*.15+k*S*.05+Math.sin(X/S*6+k*.5)*S*.04;X?x.lineTo(X,Y):x.moveTo(X,Y)}x.stroke()}x.globalAlpha=1}
+ x.fillStyle='#fff';x.globalAlpha=.9;x.font=`600 ${S*.05}px Figtree,sans-serif`;x.fillText(d.artist.toUpperCase(),S*.06,S*.94);x.globalAlpha=1;
+ return c.toDataURL('image/jpeg',.88);
+}
+function startDemo(){clearTimeout(timer);setConn('demo');closeSetup();demoI=0;nextDemo()}
+function nextDemo(){if(conn!=='demo')return;const i=demoI%DEMO.length,d=DEMO[i];demoI++;d.url=d.url||makeCover(d,i);showTrack({id:'demo'+demoI,title:d.title,artist:d.artist,url:d.url});setPlay(true,0,15000);clearTimeout(demoT);demoT=setTimeout(nextDemo,15000)}
+
+/* ---------- menu, télécommande de la TV, veille ---------- */
+function openSetup(msg){B.classList.add('show-setup');err(msg);setTimeout(()=>{const f=focusables($('#setup'))[0];if(f)f.focus()},50)}
+function closeSetup(){B.classList.remove('show-setup')}
+const focusables=root=>[...root.querySelectorAll('button,input')].filter(e=>e.offsetParent!==null);
+function fs(){const d=document,el=d.documentElement;try{const p=d.fullscreenElement?d.exitFullscreen():(el.requestFullscreen||el.webkitRequestFullscreen).call(el);if(p&&p.catch)p.catch(()=>{})}catch(e){}}
+let wl=null;async function wake(){try{if(navigator.wakeLock&&!document.hidden)wl=await navigator.wakeLock.request('screen')}catch(e){}}
+let idleT;function poke(){B.classList.remove('idle');$('#bar').classList.add('show');clearTimeout(idleT);idleT=setTimeout(()=>{B.classList.add('idle');$('#bar').classList.remove('show');if(document.activeElement&&document.activeElement.closest('#bar'))document.activeElement.blur()},6000)}
+['pointermove','pointerdown'].forEach(n=>addEventListener(n,poke,{passive:true}));
+addEventListener('keydown',e=>{
+ const tg=e.target,inInput=tg&&tg.tagName==='INPUT',arrow=/^Arrow/.test(e.key);
+ if(B.classList.contains('show-setup')){
+  if(arrow&&!(inInput&&(e.key==='ArrowLeft'||e.key==='ArrowRight'))){const f=focusables($('#setup')),i=f.indexOf(document.activeElement),d=(e.key==='ArrowDown'||e.key==='ArrowRight')?1:-1;(f[(i+d+f.length)%f.length]||f[0]).focus();e.preventDefault()}
+  else if(e.key==='Escape'){closeSetup();e.preventDefault()}
+  return;
+ }
+ if(arrow||(e.key==='Enter'&&!(tg&&tg.closest&&tg.closest('button')))){poke();const f=focusables($('#bar')),i=f.indexOf(document.activeElement),d=e.key==='ArrowLeft'?-1:1;(i<0?f[0]:f[(i+d+f.length)%f.length]).focus();e.preventDefault()}
+});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){wake();if(conn==='live'){clearTimeout(timer);poll()}}});
+$('#b-spot').onclick=()=>openSetup('');
+$('#b-fs').onclick=fs;
+$('#close').onclick=()=>{store.set('seen','1');closeSetup()};
+$('#out').onclick=()=>{logout();curId=null;idle();openSetup('Spotify est déconnecté.')};
+$('#demo').onclick=startDemo;
+$('#go').onclick=()=>{login().catch(()=>err('Connexion impossible depuis cette page.'))};
+$('#copy').onclick=()=>{try{navigator.clipboard.writeText(REDIRECT).then(()=>toast('Adresse copiée'),()=>toast('Sélectionne l’adresse pour la copier'))}catch(e){toast('Sélectionne l’adresse pour la copier')}};
+
+/* ---------- démarrage ---------- */
+(()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),id=x.createImageData(128,128);for(let i=0;i<id.data.length;i+=4){id.data[i]=id.data[i+1]=id.data[i+2]=Math.random()*255;id.data[i+3]=255}x.putImageData(id,0,0);$('.grain').style.backgroundImage=`url(${c.toDataURL()})`})();
+$('#uri').textContent=REDIRECT;$('#cid').value=store.get('cid')||CLIENT_ID;
+if(GL){const c=bgTexture(null,false,cur);GL.set(c);GL.set(c)}
+requestAnimationFrame(frame);
+setPlay(false,0,0);showTrack(IDLE);wake();
+(async()=>{
+ try{await handleCallback()}catch(e){err('Impossible de joindre Spotify pour finir la connexion.')}
+ if(store.get('rt'))startLive();
+ else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
+})();
+}
+</script>
+</body>
+</html>
