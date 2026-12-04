@@ -26,14 +26,14 @@ body.no-gl #bg{display:block}
 .grain{position:fixed;inset:0;pointer-events:none;opacity:.045;background-size:128px}
 
 #np{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:calc(var(--u)*7);padding:0 calc(var(--u)*8)}
-.fade{transition:opacity .45s ease}
+.fade{transition:opacity .3s ease}
 #np.swap .fade{opacity:0}
 
 /* pochette + vinyle */
 .rec{position:relative;flex:none;width:calc(var(--u)*82);height:calc(var(--u)*56)}
 .sleeve{position:absolute;left:0;top:0;z-index:2;width:calc(var(--u)*56);height:calc(var(--u)*56);border-radius:calc(var(--u)*.5);background:#26262b var(--cover) center/cover;box-shadow:0 calc(var(--u)*2.4) calc(var(--u)*6) rgba(0,0,0,.5)}
 .sleeve::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,rgba(255,255,255,.12),rgba(255,255,255,0) 32%,rgba(0,0,0,0) 72%,rgba(0,0,0,.16));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
-.vinyl{position:absolute;left:calc(var(--u)*30);top:calc(var(--u)*2);z-index:1;width:calc(var(--u)*52);height:calc(var(--u)*52);border-radius:50%;box-shadow:0 calc(var(--u)*1.6) calc(var(--u)*4) rgba(0,0,0,.5);transition:transform .55s cubic-bezier(.4,0,.2,1)}
+.vinyl{position:absolute;left:calc(var(--u)*30);top:calc(var(--u)*2);z-index:1;width:calc(var(--u)*52);height:calc(var(--u)*52);border-radius:50%;box-shadow:0 calc(var(--u)*1.6) calc(var(--u)*4) rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.4,0,.2,1)}
 #np.swap .vinyl{transform:translateX(calc(var(--u)*-26))}
 .spin{position:absolute;inset:0;border-radius:50%;animation:rot 2.6s linear infinite;background:
  radial-gradient(circle closest-side,#0b0b0d 0 41%,transparent 41.4% 95%,#242427 95.3% 96.6%,#0a0a0b 96.9%),
@@ -240,7 +240,7 @@ function loadImg(src){return new Promise(res=>{if(!src)return res(null);const a=
 async function showTrack(t){
  curId=t.id;const my=++seq,src=t.url||DEF,img=await loadImg(src);if(my!==seq)return;
  const ex=img&&extract(img),pal=ex||fallback(t.id),np=$('#np');
- np.classList.add('swap');await wait(500);if(my!==seq)return;
+ np.classList.add('swap');await wait(320);if(my!==seq)return;
  B.style.setProperty('--cover',img?`url("${src.replace(/["\\\s]/g,'')}")`:'none');
  fill('title',t.title);fill('artist',t.artist);B.classList.toggle('nomusic',!!t.idle);
  const acc=accent(pal);$$('.eq i').forEach(i=>i.style.backgroundColor=acc);
@@ -300,8 +300,8 @@ function handle(j){
  const ep=it.type==='episode',imgs=(ep?(it.images&&it.images.length?it.images:it.show&&it.show.images):it.album&&it.album.images)||[],id=it.id||it.uri||it.name;
  setPlay(j.is_playing,j.progress_ms,it.duration_ms);
  if(id!==curId)showTrack({id,title:it.name||'',artist:ep?((it.show&&it.show.name)||''):(it.artists||[]).map(a=>a.name).join(', '),url:(imgs[0]&&imgs[0].url)||''});
- if(!j.is_playing)return 3000;
- const rem=(it.duration_ms||0)-(j.progress_ms||0);return rem>0&&rem<1500?Math.max(250,rem+300):1500;
+ if(!j.is_playing)return 1200;
+ const rem=(it.duration_ms||0)-(j.progress_ms||0);return rem>0&&rem<1000?Math.max(200,rem+250):1000;
 }
 async function poll(){
  if(conn!=='live')return;let next=5000;
