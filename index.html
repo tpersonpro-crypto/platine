@@ -34,7 +34,7 @@ body.no-gl #bg{display:block}
 .sleeve{position:absolute;left:0;top:0;z-index:2;width:calc(var(--u)*56);height:calc(var(--u)*56);border-radius:calc(var(--u)*.5);background:#26262b var(--cover) center/cover;box-shadow:0 calc(var(--u)*2.4) calc(var(--u)*6) rgba(0,0,0,.5)}
 .clip{position:absolute;inset:0;overflow:hidden;border-radius:inherit;opacity:0;transition:opacity .9s ease;pointer-events:none;background:#000}
 .clip.on{opacity:1}
-.clip iframe{position:absolute;left:50%;top:50%;width:226%;height:127%;transform:translate(-50%,-50%);border:0}
+.clip iframe{position:absolute;left:50%;top:50%;width:249%;height:140%;transform:translate(-50%,-47.3%);border:0}
 .sleeve::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,rgba(255,255,255,.12),rgba(255,255,255,0) 32%,rgba(0,0,0,0) 72%,rgba(0,0,0,.16));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .vinyl{position:absolute;left:calc(var(--u)*30);top:calc(var(--u)*2);z-index:1;width:calc(var(--u)*52);height:calc(var(--u)*52);border-radius:50%;box-shadow:0 calc(var(--u)*1.6) calc(var(--u)*4) rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.4,0,.2,1)}
 #np.swap .vinyl{transform:translateX(calc(var(--u)*-26))}
@@ -342,7 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p11';let clipDiag='';
+const PV='p12';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -414,6 +414,7 @@ function ytApiLoad(){return ytApi||(ytApi=new Promise((res,rej)=>{
  const prev=window.onYouTubeIframeAPIReady;window.onYouTubeIframeAPIReady=()=>{if(prev)try{prev()}catch(e){}res(window.YT)};
  const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=fail;document.head.appendChild(s);
  setTimeout(()=>{if(!(window.YT&&window.YT.Player))fail()},15000)}))}
+function noCc(p){for(const m of ['captions','cc'])try{p.unloadModule(m)}catch(e){}try{p.setOption('captions','track',{})}catch(e){}}
 function clipOff(){if(!clip.id)return;try{clip.pl&&clip.pl.destroy()}catch(e){}if(clip.el)clip.el.remove();clip={id:null,el:null,pl:null}}
 async function clipOn(vid,pos){
  if(!CLIPS||!vid||clipBad.has(vid)||Date.now()-ytApiFail<60000){clipOff();return}
@@ -424,9 +425,9 @@ async function clipOn(vid,pos){
  if(clip.id!==vid)return;
  const wrap=document.createElement('div'),host=document.createElement('div');wrap.className='clip';wrap.appendChild(host);$('.sleeve').appendChild(wrap);clip.el=wrap;
  clip.pl=new api.Player(host,{videoId:vid,host:'https://www.youtube-nocookie.com',
-  playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,loop:1,playlist:vid,rel:0,playsinline:1,modestbranding:1,start:Math.max(0,Math.round(pos/1000)+2)},
-  events:{onReady:e=>{try{e.target.mute();e.target.playVideo()}catch(_){}},
-   onStateChange:e=>{clipDiag='st'+e.data;if(clip.id===vid&&e.data===1)wrap.classList.add('on')},
+  playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,cc_load_policy:0,loop:1,playlist:vid,rel:0,playsinline:1,modestbranding:1,start:Math.max(0,Math.round(pos/1000)+2)},
+  events:{onReady:e=>{try{e.target.mute();noCc(e.target);e.target.playVideo()}catch(_){}},
+   onStateChange:e=>{clipDiag='st'+e.data;if(e.data===1)noCc(e.target);if(clip.id===vid&&e.data===1)wrap.classList.add('on')},
    onError:e=>{clipDiag='err'+(e&&e.data);clipBad.add(vid);if(clip.id===vid)clipOff()}}});
 }
 
