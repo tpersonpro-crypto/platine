@@ -263,6 +263,7 @@ async function loadCover(src){
 }
 async function showTrack(t){
  curId=t.id;const my=++seq,src=t.url||DEF,{img,url}=await loadCover(src);if(my!==seq){freeUrl(url);return}
+ if(t.onImg)t.onImg(); // image prête : le clip peut commencer à se charger pendant la transition
  const ex=img&&extract(img),pal=ex||fallback(t.id),np=$('#np');
  np.classList.add('swap');await wait(300);if(my!==seq){freeUrl(url);return}
  B.style.setProperty('--cover',img?`url("${url.replace(/["\\\s]/g,'')}")`:'none');
@@ -352,7 +353,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p17';let clipDiag='',ytDetT=performance.now();
+const PV='p18';let clipDiag='',ytDetT=performance.now();
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -397,8 +398,8 @@ let trackReady=Promise.resolve();
 function showYt(){
  const t=yt.track,id='yt:'+t.id;
  setPlay(true,Date.now()-yt.start,ytDur());
- if(id!==curId){clipHide();trackReady=showTrack({id,title:t.title||'',artist:t.artist||'',url:t.cover?ytUrl('/img','&u='+encodeURIComponent(t.cover)):''})}
- // Le clip se charge une fois la pochette en place : le lecteur YouTube occupe beaucoup la TV
+ if(id!==curId){clipHide();let go;trackReady=new Promise(r=>go=r);showTrack({id,title:t.title||'',artist:t.artist||'',url:t.cover?ytUrl('/img','&u='+encodeURIComponent(t.cover)):'',onImg:go}).then(go)}
+ // Le clip se charge une fois l'image de la pochette prête : le lecteur YouTube occupe beaucoup la TV
  // pendant son chargement, la pochette et le titre changent ainsi tout de suite.
  Promise.race([trackReady,wait(2500)]).then(()=>{const tr=yt.track;if(curId===id&&tr&&'yt:'+tr.id===id&&!spPlaying&&ytLive())clipOn(tr.clip,Date.now()-yt.start)});
 }
