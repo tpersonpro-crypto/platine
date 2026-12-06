@@ -342,7 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p13';let clipDiag='';
+const PV='p14';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -477,6 +477,17 @@ async function ytLoop(){
  if(Date.now()<yt.retry)wait=Math.max(wait,yt.retry-Date.now());
  ytTimer=setTimeout(ytLoop,wait);
 }
+/* ---------- une seule Platine à la fois (la plus récente gagne) et mise à jour automatique ---------- */
+const ME=Date.now()+Math.random();
+function retire(){conn='off';clearTimeout(timer);clearTimeout(ytTimer);clearTimeout(demoT);clipOff();try{window.close()}catch(e){}}
+try{const bc=new BroadcastChannel('platine');bc.onmessage=e=>{if(e.data&&e.data.hello>ME)retire()};bc.postMessage({hello:ME})}catch(e){}
+addEventListener('storage',e=>{if(e.key==='platine.inst'&&e.newValue&&+e.newValue>ME)retire()});
+store.set('inst',String(ME));
+async function checkUpdate(){
+ if(conn==='off')return;
+ try{const t=await fetch(REDIRECT+'?nocache='+Date.now(),{cache:'no-store'}).then(r=>r.text()),m=t.match(/const PV='(p\d+)'/);
+  if(m&&m[1]!==PV)location.replace(REDIRECT+'?u='+Date.now())}catch(e){}
+}
 function startLive(){clearTimeout(demoT);setConn('live');closeSetup();wake();clearTimeout(timer);poll()}
 
 /* ---------- démo (aperçu sans Spotify) ---------- */
@@ -531,8 +542,9 @@ setPlay(false,0,0);showTrack(IDLE);wake();
 (async()=>{
  try{await handleCallback()}catch(e){err('Impossible de joindre Spotify pour finir la connexion.')}
  if(store.get('rt')||ytOn())startLive();
- if(CLIPS&&ytOn())ytApiLoad().catch(()=>{});
  else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
+ if(CLIPS&&ytOn())ytApiLoad().catch(()=>{});
+ setTimeout(checkUpdate,60000);setInterval(checkUpdate,600000);
 })();
 }
 </script>
