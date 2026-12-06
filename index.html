@@ -338,6 +338,7 @@ async function spPoll(){
 let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get('yt.seen')||0,track:null,errs:0,retry:0,msg:''};
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
+const bootAt=Date.now();
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
@@ -392,8 +393,12 @@ async function poll(){
  const sp=await spPoll();if(conn!=='live')return;
  let now=Date.now();const spPlaying=!!(sp.j&&sp.j.is_playing&&sp.j.item);
  if(spPlaying){spLast=now;store.set('sp.last',String(now))}
+ // Rafale (≈1 s) quand un changement de son est probable : juste après une pause de Spotify,
+ // autour de la fin estimée du son YouTube Music en cours, et au démarrage de la page.
+ const ytEnd=yt.start?yt.start+ytDur():0;
+ const burst=!spPlaying&&(now-spLast<90000||(ytEnd&&now>ytEnd-10000&&now<ytEnd+45000)||now-bootAt<60000);
  if(ytOn()){
-  const quiet=now-Math.max(spLast,yt.start+ytDur())>600000,every=spPlaying?60000:quiet?5000:2900;
+  const quiet=now-Math.max(spLast,ytEnd)>600000,every=spPlaying?60000:burst?900:quiet?4000:2500;
   if(yt.link){
    try{await ytLinkStep();yt.msg=''}catch(e){yt.errs++;yt.msg=ytError(e)||'YouTube Music : connexion à Google impossible pour l’instant'}
    if(conn!=='live')return;
@@ -409,7 +414,7 @@ async function poll(){
  else if(sp.err)next=sp.next||1500; // Spotify ne dit rien : on garde l'affichage
  else if(sp.j&&sp.j.item&&!(String(curId).startsWith('yt:')&&yt.start>spLast))next=handle(sp.j); // Spotify en pause
  else{idle();next=sp.next||4000}
- if(!spPlaying&&ytOn())next=Math.min(next,1500);
+ if(!spPlaying&&ytOn())next=Math.min(next,burst?1000:1500);
  setStatus(spMsg||(spPlaying?'':yt.msg));
  if(document.hidden)next=Math.max(next,15000);
  clearTimeout(timer);timer=setTimeout(poll,next);
