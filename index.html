@@ -376,7 +376,7 @@ function ytError(e){
  if(c==='key'){if(yt.errs>=3){YT.key='';store.set('ytkey',null)}return yt.errs>=3?'YouTube Music : clé du relais refusée, nouvel appairage…':''}
  if(c==='paired')return'YouTube Music : le relais est déjà relié à un autre écran';
  if(c==='config')return'YouTube Music : '+(e.msg||'relais mal réglé');
- return yt.errs>=3?'Le relais YouTube Music ne répond pas, nouvel essai…':'';
+ return''; // la TV reste un cadre : on ne montre pas les pannes passagères du relais
 }
 const ytDur=()=>(yt.track&&yt.track.dur)||240000;
 const ytLive=()=>!!(yt.track&&yt.start&&yt.start>spLast&&Date.now()<yt.start+ytDur()+15000);
