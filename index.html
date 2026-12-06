@@ -342,6 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
+const PV='p10';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -367,7 +368,8 @@ async function ytLinkStep(){
 }
 async function ytPoll(){
  if(!YT.key)await ytPair();
- const j=await ytGet('/now');
+ const tr=yt.track||{};
+ const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipDiag||'-'].join('|')));
  const t=j.top,now=Date.now();
  if(t&&t.id!==yt.top){yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start))}
  if(t){yt.track=t;store.set('yt.track',JSON.stringify(t))}
@@ -405,14 +407,15 @@ async function clipOn(vid,pos){
  if(!CLIPS||!vid||clipBad.has(vid)||Date.now()-ytApiFail<60000){clipOff();return}
  if(clip.id===vid)return;
  clipOff();clip.id=vid;
- let api;try{api=await ytApiLoad()}catch(e){if(clip.id===vid)clip.id=null;return}
+ clipDiag='api';let api;try{api=await ytApiLoad()}catch(e){clipDiag='api-fail';if(clip.id===vid)clip.id=null;return}
+ clipDiag='player';
  if(clip.id!==vid)return;
  const wrap=document.createElement('div'),host=document.createElement('div');wrap.className='clip';wrap.appendChild(host);$('.sleeve').appendChild(wrap);clip.el=wrap;
  clip.pl=new api.Player(host,{videoId:vid,host:'https://www.youtube-nocookie.com',
   playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,loop:1,playlist:vid,rel:0,playsinline:1,modestbranding:1,start:Math.max(0,Math.round(pos/1000)+2)},
   events:{onReady:e=>{try{e.target.mute();e.target.playVideo()}catch(_){}},
-   onStateChange:e=>{if(clip.id===vid&&e.data===1)wrap.classList.add('on')},
-   onError:()=>{clipBad.add(vid);if(clip.id===vid)clipOff()}}});
+   onStateChange:e=>{clipDiag='st'+e.data;if(clip.id===vid&&e.data===1)wrap.classList.add('on')},
+   onError:e=>{clipDiag='err'+(e&&e.data);clipBad.add(vid);if(clip.id===vid)clipOff()}}});
 }
 
 /* ---------- boucle : Spotify s'il joue, sinon YouTube Music s'il vient de lancer un titre ---------- */
