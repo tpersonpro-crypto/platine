@@ -342,7 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p10';let clipDiag='';
+const PV='p11';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -366,12 +366,24 @@ async function ytLinkStep(){
  if(j.slow)ytLink.every+=5000;
  if(j.done){ytLink=null;yt.link=false;yt.retry=0;yt.errs=0;linkCard(false);toast('YouTube Music est relié',3000)}
 }
+const ytLeft=new Map();let ytBack=null; // sons quittés récemment → heure où on les a quittés
 async function ytPoll(){
  if(!YT.key)await ytPair();
  const tr=yt.track||{};
  const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipDiag||'-'].join('|')));
  const t=j.top,now=Date.now();
- if(t&&t.id!==yt.top){yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start))}
+ if(t&&t.id!==yt.top){
+  // YouTube renvoie parfois une version en retard de l'historique : un son qu'on vient de quitter
+  // ne redevient le son en cours que s'il est confirmé 3 fois de suite (vrai retour en arrière).
+  const left=ytLeft.get(t.id);
+  if(left&&now-left<600000){
+   ytBack=ytBack&&ytBack.id===t.id?{id:t.id,n:ytBack.n+1}:{id:t.id,n:1};
+   if(ytBack.n<3){yt.seen=now;return}
+  }
+  ytBack=null;if(yt.top)ytLeft.set(yt.top,now);
+  for(const [k,v] of ytLeft)if(now-v>600000)ytLeft.delete(k);
+  yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start));
+ }else ytBack=null;
  if(t){yt.track=t;store.set('yt.track',JSON.stringify(t))}
  yt.seen=now;store.set('yt.seen',String(now));
 }
