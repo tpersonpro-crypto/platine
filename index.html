@@ -342,7 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p14';let clipDiag='';
+const PV='p15';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -408,7 +408,9 @@ function showYt(){
 /* ---------- clip vidéo YouTube dans la pochette (muet, en boucle) ; ?clips=0 pour le couper ---------- */
 if(Q.has('clips'))store.set('clips',Q.get('clips')==='0'?'0':null);
 const CLIPS=store.get('clips')!=='0',clipBad=new Set();
-let clip={id:null,el:null,pl:null},ytApi=null,ytApiFail=0;
+// Un seul lecteur YouTube, créé une fois puis réutilisé (loadVideoById) : bien plus rapide sur la TV
+// que de recréer un lecteur à chaque son.
+let ytApi=null,ytApiFail=0,clipPl=null,clipWrap=null,clipReady=null,clipCur=null,clipT0=0;
 function ytApiLoad(){return ytApi||(ytApi=new Promise((res,rej)=>{
  if(window.YT&&window.YT.Player)return res(window.YT);
  const fail=()=>{ytApi=null;ytApiFail=Date.now();rej(new Error('api'))};
@@ -416,20 +418,30 @@ function ytApiLoad(){return ytApi||(ytApi=new Promise((res,rej)=>{
  const s=document.createElement('script');s.src='https://www.youtube.com/iframe_api';s.onerror=fail;document.head.appendChild(s);
  setTimeout(()=>{if(!(window.YT&&window.YT.Player))fail()},15000)}))}
 function noCc(p){for(const m of ['captions','cc'])try{p.unloadModule(m)}catch(e){}try{p.setOption('captions','track',{})}catch(e){}}
-function clipOff(){if(!clip.id)return;try{clip.pl&&clip.pl.destroy()}catch(e){}if(clip.el)clip.el.remove();clip={id:null,el:null,pl:null}}
+function clipEnsure(api){
+ if(clipReady)return clipReady;
+ clipWrap=document.createElement('div');clipWrap.className='clip';const host=document.createElement('div');clipWrap.appendChild(host);$('.sleeve').appendChild(clipWrap);
+ return clipReady=new Promise(res=>{clipPl=new api.Player(host,{host:'https://www.youtube-nocookie.com',
+  playerVars:{autoplay:0,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,cc_load_policy:0,rel:0,playsinline:1,modestbranding:1},
+  events:{onReady:()=>{try{clipPl.mute()}catch(e){}res()},
+   onStateChange:e=>{
+    const id=(()=>{try{return clipPl.getVideoData().video_id}catch(_){return''}})();
+    if(id!==clipCur)return;
+    clipDiag='st'+e.data;
+    if(e.data===1){noCc(clipPl);clipDiag='st1@'+Math.round((Date.now()-clipT0)/1000);clipWrap.classList.add('on')}
+    else if(e.data===0){try{clipPl.seekTo(0,true);clipPl.playVideo()}catch(_){}} // en boucle
+   },
+   onError:e=>{clipDiag='err'+(e&&e.data);if(clipCur){clipBad.add(clipCur);clipOff()}}}})});
+}
+function clipOff(){if(!clipCur)return;clipCur=null;if(clipWrap)clipWrap.classList.remove('on');try{clipPl&&clipPl.stopVideo()}catch(e){}}
 async function clipOn(vid,pos){
  if(!CLIPS||!vid||clipBad.has(vid)||Date.now()-ytApiFail<60000){clipOff();return}
- if(clip.id===vid)return;
- clipOff();clip.id=vid;
- clipDiag='api';let api;try{api=await ytApiLoad()}catch(e){clipDiag='api-fail';if(clip.id===vid)clip.id=null;return}
- clipDiag='player';
- if(clip.id!==vid)return;
- const wrap=document.createElement('div'),host=document.createElement('div');wrap.className='clip';wrap.appendChild(host);$('.sleeve').appendChild(wrap);clip.el=wrap;
- clip.pl=new api.Player(host,{videoId:vid,host:'https://www.youtube-nocookie.com',
-  playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,iv_load_policy:3,cc_load_policy:0,loop:1,playlist:vid,rel:0,playsinline:1,modestbranding:1,start:Math.max(0,Math.round(pos/1000)+2)},
-  events:{onReady:e=>{try{e.target.mute();noCc(e.target);e.target.playVideo()}catch(_){}},
-   onStateChange:e=>{clipDiag='st'+e.data;if(e.data===1)noCc(e.target);if(clip.id===vid&&e.data===1)wrap.classList.add('on')},
-   onError:e=>{clipDiag='err'+(e&&e.data);clipBad.add(vid);if(clip.id===vid)clipOff()}}});
+ if(clipCur===vid)return;
+ clipCur=vid;clipT0=Date.now();if(clipWrap)clipWrap.classList.remove('on');
+ clipDiag='api';let api;try{api=await ytApiLoad()}catch(e){clipDiag='api-fail';if(clipCur===vid)clipCur=null;return}
+ await clipEnsure(api);if(clipCur!==vid)return;
+ clipDiag='load';
+ try{clipPl.mute();clipPl.loadVideoById({videoId:vid,startSeconds:Math.max(0,Math.round(pos/1000)+2)})}catch(e){clipDiag='load-fail'}
 }
 
 /* ---------- boucles : Spotify et YouTube Music interrogés chacun de leur côté, render() choisit quoi afficher ---------- */
@@ -543,7 +555,7 @@ setPlay(false,0,0);showTrack(IDLE);wake();
  try{await handleCallback()}catch(e){err('Impossible de joindre Spotify pour finir la connexion.')}
  if(store.get('rt')||ytOn())startLive();
  else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
- if(CLIPS&&ytOn())ytApiLoad().catch(()=>{});
+ if(CLIPS&&ytOn())ytApiLoad().then(clipEnsure).catch(()=>{});
  setTimeout(checkUpdate,60000);setInterval(checkUpdate,600000);
 })();
 }
