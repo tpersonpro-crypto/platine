@@ -89,6 +89,11 @@ code{flex:1;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.08
 .err:empty{display:none}
 body:not(.m-live) .only-live,body.m-live .only-off{display:none}
 @media (prefers-reduced-motion:reduce){.eq i{animation:none}.vinyl{transition:none}}
+#ytlink{position:fixed;right:4vmin;bottom:4vmin;z-index:30;max-width:46vmin;display:flex;flex-direction:column;gap:1vmin;padding:2.6vmin 3vmin;border-radius:2vmin;background:rgba(10,10,14,.62);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 2vmin 6vmin rgba(0,0,0,.45);color:#fff;font-size:1.7vmin;line-height:1.35}
+#ytlink[hidden]{display:none}
+#ytlink b{font-size:2.2vmin}#ytlink em{font-style:normal;font-weight:700;color:#ff8fb1}
+#ytlink code{font:700 4.6vmin/1.1 ui-monospace,Consolas,monospace;letter-spacing:.12em;margin:.6vmin 0}
+#ytlink small{font-size:1.4vmin;opacity:.72}
 </style>
 </head>
 <body class="paused nomusic">
@@ -110,9 +115,11 @@ body:not(.m-live) .only-live,body.m-live .only-off{display:none}
 <div id="bar"><button id="b-spot">Spotify</button><button id="b-fs">Plein écran</button></div>
 <div id="toast"></div><div id="status"></div>
 
+<div id="ytlink" hidden><b>Relier YouTube Music</b><span>Sur ton téléphone, va sur <em data-l="url">google.com/device</em> et tape :</span><code data-l="code"></code><small>Choisis ton compte YouTube Music puis accepte. Si Google dit « application non validée » : Paramètres avancés › Accéder à Platine.</small></div>
+
 <div id="setup"><div class="card">
  <h2>Platine</h2>
- <p>Ta musique Spotify en grand sur la télé, avec un fond aux couleurs de la pochette.</p>
+ <p>Ta musique Spotify ou YouTube Music en grand sur la télé, avec un fond aux couleurs de la pochette.</p>
  <div class="only-off">
   <label>1. Adresse de redirection à déclarer dans ton appli Spotify</label>
   <div class="uri"><code id="uri"></code><button class="small" id="copy">Copier</button></div>
@@ -123,6 +130,7 @@ body:not(.m-live) .only-live,body.m-live .only-off{display:none}
  </div>
  <p class="ok only-live">Spotify est connecté.</p>
  <button class="ghost only-live" id="out">Se déconnecter de Spotify</button>
+ <p class="ok" id="ytst" hidden>YouTube Music est activé.</p>
  <button class="ghost" id="close">Fermer</button>
  <p class="err" id="err"></p>
 </div></div>
@@ -133,6 +141,11 @@ const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)],B=d
 const store={get(k){try{return localStorage.getItem('platine.'+k)}catch(e){return null}},set(k,v){try{v==null?localStorage.removeItem('platine.'+k):localStorage.setItem('platine.'+k,v)}catch(e){}}};
 const CLIENT_ID='fe1093d1bf8d4a6295a2a6ae1a3145d1'; // Client ID de l'appli Spotify « Platine »
 const Q=new URLSearchParams(location.search),REDIRECT=location.origin+location.pathname.replace(/index\.html?$/,'');
+// Relais YouTube Music (Cloudflare). La TV s'y appaire toute seule ; ?yt=<adresse> permet d'en changer.
+const RELAY='https://platine-yt.tpersonpro.workers.dev';
+const YT={url:(store.get('yturl')||RELAY).replace(/\/+$/,''),key:store.get('ytkey')||''};
+if(Q.has('yt')){const u=Q.get('yt').replace(/\/+$/,'');if(u!==YT.url){YT.url=u;YT.key=Q.get('k')||'';store.set('ytkey',YT.key||null)}store.set('yturl',YT.url||null);history.replaceState(null,'',REDIRECT)}
+const ytOn=()=>!!YT.url;
 const AUTH='https://accounts.spotify.com/authorize',TOKEN='https://accounts.spotify.com/api/token',API='https://api.spotify.com/v1';
 const SCOPES='user-read-currently-playing user-read-playback-state';
 const FRAMED=(()=>{try{return window.top!==window}catch(e){return true}})();
@@ -247,7 +260,7 @@ async function showTrack(t){
  if(GL)GL.set(bgTexture(img,!!ex,pal));tgt=pal;
  np.classList.remove('swap');
 }
-const IDLE={id:'idle',idle:true,title:'Rien en lecture',artist:'Lance un son sur Spotify',url:''};
+const IDLE={id:'idle',idle:true,title:'Rien en lecture',artist:ytOn()?'Lance un son sur Spotify ou YouTube Music':'Lance un son sur Spotify',url:''};
 function idle(){setPlay(false,posNow(),pb.dur);if(!curId)showTrack(IDLE)}
 
 /* ---------- Spotify : connexion PKCE ---------- */
@@ -286,8 +299,8 @@ async function doRefresh(){
  if(!r.ok)throw new Error('refresh '+r.status);
  saveTokens(j);
 }
-function setConn(c){conn=c;B.classList.toggle('m-live',c==='live')}
-function logout(msg){['at','rt','exp'].forEach(k=>store.set(k,null));clearTimeout(timer);setConn('none');if(msg)openSetup(msg)}
+function setConn(c){conn=c;B.classList.toggle('m-live',c==='live'&&!!store.get('rt'))}
+function logout(msg){['at','rt','exp'].forEach(k=>store.set(k,null));if(ytOn())setConn('live');else{clearTimeout(timer);setConn('none')}if(msg)openSetup(msg)}
 async function api(path){
  if(Date.now()>(+store.get('exp')||0)-60000)await refresh();
  const go=()=>fetch(API+path,{headers:{Authorization:'Bearer '+store.get('at')},cache:'no-store'});
@@ -303,16 +316,101 @@ function handle(j){
  if(!j.is_playing)return 1200;
  const rem=(it.duration_ms||0)-(j.progress_ms||0);return rem>0&&rem<1000?Math.max(200,rem+250):1000;
 }
-async function poll(){
- if(conn!=='live')return;let next=5000;
+// Spotify : {j} si on a une réponse, {none} si rien ne joue ou pas connecté, {err} si on ne sait pas (on attend spWait)
+let spWait=0,spMsg='';
+async function spPoll(){
+ if(!store.get('rt'))return{none:1};
+ if(Date.now()<spWait)return{err:1};
+ const fail=(ms,m)=>{spWait=Date.now()+ms;spMsg=m;return{err:1,next:ms}};
  try{
-  const r=await api('/me/player/currently-playing?additional_types=episode');if(conn!=='live')return;
-  if(r.status===204||r.status===202){idle();errs=0;setStatus('');next=4000}
-  else if(r.status===429){next=((+r.headers.get('Retry-After'))||5)*1000+500;setStatus('Spotify demande de ralentir…')}
-  else if(r.status===403){next=15000;setStatus('Spotify refuse l’accès : vérifie ton abonnement Premium et ton appli')}
-  else if(!r.ok){next=Math.min(30000,3000*++errs);setStatus('Spotify ne répond pas, nouvel essai…')}
-  else{const j=await r.json();errs=0;setStatus('');next=handle(j)}
- }catch(e){if(e&&e.auth)return;next=Math.min(30000,2000*++errs);setStatus('Connexion perdue, nouvel essai…')}
+  const r=await api('/me/player/currently-playing?additional_types=episode');
+  if(r.status===204||r.status===202){errs=0;spMsg='';return{none:1,next:4000}}
+  if(r.status===429)return fail(((+r.headers.get('Retry-After'))||5)*1000+500,'Spotify demande de ralentir…');
+  if(r.status===403)return fail(15000,'Spotify refuse l’accès : vérifie ton abonnement Premium et ton appli');
+  if(!r.ok)return fail(Math.min(30000,3000*++errs),'Spotify ne répond pas, nouvel essai…');
+  const j=await r.json();errs=0;spMsg='';return{j};
+ }catch(e){if(e&&e.auth){spMsg='';return{none:1}}return fail(Math.min(30000,2000*++errs),'Connexion perdue, nouvel essai…')}
+}
+
+/* ---------- YouTube Music : le relais lit ton historique d'écoute ---------- */
+// Pas d'API « en cours de lecture » chez YouTube Music : un titre qui arrive en tête de l'historique
+// pendant qu'on surveille vient de démarrer, et on le considère en lecture pendant sa durée.
+let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get('yt.seen')||0,track:null,errs:0,retry:0,msg:''};
+try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
+let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
+const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
+const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
+async function ytPair(){
+ const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
+ if(!r.ok||!j.ok||!j.key)throw{yt:j.error||r.status,msg:j.message};
+ YT.key=j.key;store.set('ytkey',j.key);
+}
+// Connexion à Google, une seule fois : le code s'affiche sur la TV, on le tape sur le téléphone.
+let ytLink=null;
+function linkCard(on){const c=$('#ytlink');if(on){c.querySelector('[data-l=code]').textContent=ytLink.code;c.querySelector('[data-l=url]').textContent=ytLink.url.replace(/^https?:\/\/(www\.)?/,'')}c.hidden=!on}
+async function ytLinkStep(){
+ const now=Date.now();
+ if(!ytLink||now>ytLink.until){
+  const j=await ytGet('/setup/start');
+  ytLink={code:j.code,url:j.url,device:j.device,until:now+(j.expires||1800)*1000-5000,every:(j.interval||5)*1000,next:now+(j.interval||5)*1000};
+  linkCard(true);return;
+ }
+ if(now<ytLink.next)return;
+ ytLink.next=now+ytLink.every;
+ let j;try{j=await ytGet('/setup/poll','&d='+encodeURIComponent(ytLink.device))}
+ catch(e){if(e.yt==='expired'||e.yt==='denied'){ytLink=null;return}throw e}
+ if(j.slow)ytLink.every+=5000;
+ if(j.done){ytLink=null;yt.link=false;yt.retry=0;yt.errs=0;linkCard(false);toast('YouTube Music est relié',3000)}
+}
+async function ytPoll(){
+ if(!YT.key)await ytPair();
+ const j=await ytGet('/now');
+ const t=j.top,now=Date.now();
+ if(t&&t.id!==yt.top){yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start))}
+ if(t){yt.track=t;store.set('yt.track',JSON.stringify(t))}
+ yt.seen=now;store.set('yt.seen',String(now));
+}
+function ytError(e){
+ const c=e&&e.yt;
+ if(c==='setup'||c==='auth'){yt.link=true;yt.retry=0;return''}
+ if(c==='key'){if(yt.errs>=3){YT.key='';store.set('ytkey',null)}return yt.errs>=3?'YouTube Music : clé du relais refusée, nouvel appairage…':''}
+ if(c==='paired')return'YouTube Music : le relais est déjà relié à un autre écran';
+ if(c==='config')return'YouTube Music : '+(e.msg||'relais mal réglé');
+ return yt.errs>=3?'Le relais YouTube Music ne répond pas, nouvel essai…':'';
+}
+const ytDur=()=>(yt.track&&yt.track.dur)||240000;
+const ytLive=()=>!!(yt.track&&yt.start&&yt.start>spLast&&Date.now()<yt.start+ytDur()+15000);
+function showYt(){
+ const t=yt.track,id='yt:'+t.id;
+ setPlay(true,Date.now()-yt.start,ytDur());
+ if(id!==curId)showTrack({id,title:t.title||'',artist:t.artist||'',url:t.cover?ytUrl('/img','&u='+encodeURIComponent(t.cover)):''});
+}
+
+/* ---------- boucle : Spotify s'il joue, sinon YouTube Music s'il vient de lancer un titre ---------- */
+async function poll(){
+ if(conn!=='live')return;
+ const sp=await spPoll();if(conn!=='live')return;
+ let now=Date.now();const spPlaying=!!(sp.j&&sp.j.is_playing&&sp.j.item);
+ if(spPlaying){spLast=now;store.set('sp.last',String(now))}
+ if(ytOn()){
+  const quiet=now-Math.max(spLast,yt.start+ytDur())>600000,every=spPlaying?60000:quiet?5000:2900;
+  if(yt.link){
+   try{await ytLinkStep();yt.msg=''}catch(e){yt.errs++;yt.msg=ytError(e)||'YouTube Music : connexion à Google impossible pour l’instant'}
+   if(conn!=='live')return;
+  }else if(now>=yt.retry&&now-yt.seen>=every){
+   try{await ytPoll();yt.errs=0;yt.msg=''}
+   catch(e){yt.errs++;yt.retry=Date.now()+Math.min(60000,3000*yt.errs);yt.msg=ytError(e)}
+   if(conn!=='live')return;
+  }
+ }
+ let next;
+ if(spPlaying)next=handle(sp.j);
+ else if(ytOn()&&ytLive()){showYt();next=1500}
+ else if(sp.err)next=sp.next||1500; // Spotify ne dit rien : on garde l'affichage
+ else if(sp.j&&sp.j.item&&!(String(curId).startsWith('yt:')&&yt.start>spLast))next=handle(sp.j); // Spotify en pause
+ else{idle();next=sp.next||4000}
+ if(!spPlaying&&ytOn())next=Math.min(next,1500);
+ setStatus(spMsg||(spPlaying?'':yt.msg));
  if(document.hidden)next=Math.max(next,15000);
  clearTimeout(timer);timer=setTimeout(poll,next);
 }
@@ -363,13 +461,13 @@ $('#copy').onclick=()=>{try{navigator.clipboard.writeText(REDIRECT).then(()=>toa
 
 /* ---------- démarrage ---------- */
 (()=>{const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d'),id=x.createImageData(128,128);for(let i=0;i<id.data.length;i+=4){id.data[i]=id.data[i+1]=id.data[i+2]=Math.random()*255;id.data[i+3]=255}x.putImageData(id,0,0);$('.grain').style.backgroundImage=`url(${c.toDataURL()})`})();
-$('#uri').textContent=REDIRECT;$('#cid').value=store.get('cid')||CLIENT_ID;
+$('#uri').textContent=REDIRECT;$('#ytst').hidden=!ytOn();$('#cid').value=store.get('cid')||CLIENT_ID;
 if(GL){const c=bgTexture(null,false,cur);GL.set(c);GL.set(c)}
 requestAnimationFrame(frame);
 setPlay(false,0,0);showTrack(IDLE);wake();
 (async()=>{
  try{await handleCallback()}catch(e){err('Impossible de joindre Spotify pour finir la connexion.')}
- if(store.get('rt'))startLive();
+ if(store.get('rt')||ytOn())startLive();
  else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
 })();
 }
