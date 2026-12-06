@@ -32,8 +32,8 @@ body.no-gl #bg{display:block}
 /* pochette + vinyle */
 .rec{position:relative;flex:none;width:calc(var(--u)*82);height:calc(var(--u)*56)}
 .sleeve{position:absolute;left:0;top:0;z-index:2;width:calc(var(--u)*56);height:calc(var(--u)*56);border-radius:calc(var(--u)*.5);background:#26262b var(--cover) center/cover;box-shadow:0 calc(var(--u)*2.4) calc(var(--u)*6) rgba(0,0,0,.5)}
-.clip{position:absolute;inset:0;overflow:hidden;border-radius:inherit;opacity:0;transition:opacity .9s ease;pointer-events:none;background:#000}
-.clip.on{opacity:1}
+.clip{position:absolute;inset:0;overflow:hidden;border-radius:inherit;opacity:0;transition:opacity .25s ease;pointer-events:none;background:#000}
+.clip.on{opacity:1;transition:opacity .7s ease}
 .clip iframe{position:absolute;left:50%;top:50%;width:249%;height:140%;transform:translate(-50%,-47.3%);border:0}
 .sleeve::after{content:"";position:absolute;inset:0;border-radius:inherit;background:linear-gradient(115deg,rgba(255,255,255,.12),rgba(255,255,255,0) 32%,rgba(0,0,0,0) 72%,rgba(0,0,0,.16));box-shadow:inset 0 0 0 1px rgba(255,255,255,.06)}
 .vinyl{position:absolute;left:calc(var(--u)*30);top:calc(var(--u)*2);z-index:1;width:calc(var(--u)*52);height:calc(var(--u)*52);border-radius:50%;box-shadow:0 calc(var(--u)*1.6) calc(var(--u)*4) rgba(0,0,0,.5);transition:transform .35s cubic-bezier(.4,0,.2,1)}
@@ -233,9 +233,12 @@ function drawBg(t){
  cs.forEach((c,i)=>{const p=BL[i],x=W*(.5+.36*Math.sin(t*p.fx*T+p.px)+.12*Math.sin(t*p.fx*14.4+p.py)),y=H*(.5+.34*Math.cos(t*p.fy*T+p.py)+.1*Math.sin(t*p.fy*10.7+p.px)),r=W*(p.r+.07*Math.sin(t*p.fr*T+p.px)),g=bx.createRadialGradient(x,y,0,x,y,r),s=c.map(Math.round).join(',');
   g.addColorStop(0,`rgba(${s},.85)`);g.addColorStop(.55,`rgba(${s},.38)`);g.addColorStop(1,`rgba(${s},0)`);bx.fillStyle=g;bx.fillRect(0,0,W,H)});
 }
-let last=0;
+let last=0,rafPrev=0,jank=0,jankMax=0,jankT=0,jankRep='-'; // saccades : images à plus de 120 ms d'écart, par minute
 function frame(now){
- requestAnimationFrame(frame);if(now-last<33)return;
+ requestAnimationFrame(frame);
+ if(rafPrev&&!document.hidden){const g=now-rafPrev;if(g>120&&g<5000){jank++;jankMax=Math.max(jankMax,Math.round(g))}}rafPrev=now;
+ if(now-jankT>60000){jankRep=jank+'m'+jankMax;jank=jankMax=0;jankT=now}
+ if(now-last<33)return;
  const dt=Math.min(.25,(now-last)/1000);last=now;
  if(GL)GL.draw(now/1000,dt);
  else{const k=1-Math.exp(-dt*1.2);cur=cur.map((c,i)=>c.map((v,j)=>v+(tgt[i][j]-v)*k));drawBg(now/1000)}
@@ -247,11 +250,24 @@ function fill(f,v){$$(`[data-f=${f}]`).forEach(e=>e.textContent=v)}
 const posNow=()=>Math.min(pb.dur||0,pb.pos+(pb.playing?performance.now()-pb.at:0));
 function setPlay(playing,pos,dur){pb={pos:pos||0,at:performance.now(),playing:!!playing,dur:dur||0};B.classList.toggle('paused',!playing)}
 function loadImg(src){return new Promise(res=>{if(!src)return res(null);const a=new Image();a.crossOrigin='anonymous';a.onload=()=>res(a);a.onerror=()=>{const b=new Image();b.onload=()=>res(b);b.onerror=()=>res(null);b.src=src};a.src=src})}
+// Pochette téléchargée une seule fois (blob) : sert aux couleurs et à l'affichage, sans second téléchargement.
+let coverUrl='',coverDiag='-';
+const freeUrl=u=>{if(u&&u.startsWith('blob:'))setTimeout(()=>URL.revokeObjectURL(u),3000)};
+async function loadCover(src){
+ if(!/^(data|blob):/.test(src))try{
+  const r=await fetch(src,{mode:'cors',cache:'force-cache'});
+  if(r.ok){const u=URL.createObjectURL(await r.blob()),img=await new Promise(res=>{const a=new Image();a.onload=()=>res(a);a.onerror=()=>res(null);a.src=u});
+   if(img)return{img,url:u};URL.revokeObjectURL(u)}
+ }catch(e){}
+ const img=await loadImg(src);return{img,url:img?src:''};
+}
 async function showTrack(t){
- curId=t.id;const my=++seq,src=t.url||DEF,img=await loadImg(src);if(my!==seq)return;
+ curId=t.id;const my=++seq,src=t.url||DEF,{img,url}=await loadCover(src);if(my!==seq){freeUrl(url);return}
  const ex=img&&extract(img),pal=ex||fallback(t.id),np=$('#np');
- np.classList.add('swap');await wait(320);if(my!==seq)return;
- B.style.setProperty('--cover',img?`url("${src.replace(/["\\\s]/g,'')}")`:'none');
+ np.classList.add('swap');await wait(300);if(my!==seq){freeUrl(url);return}
+ B.style.setProperty('--cover',img?`url("${url.replace(/["\\\s]/g,'')}")`:'none');
+ if(coverUrl!==url)freeUrl(coverUrl);coverUrl=url;
+ if(String(t.id).startsWith('yt:'))coverDiag=((performance.now()-ytDetT)/1000).toFixed(1);
  fill('title',t.title);fill('artist',t.artist);B.classList.toggle('nomusic',!!t.idle);
  const acc=accent(pal);$$('.eq i').forEach(i=>i.style.backgroundColor=acc);
  if(GL)GL.set(bgTexture(img,!!ex,pal));tgt=pal;
@@ -336,7 +352,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p16';let clipDiag='';
+const PV='p17';let clipDiag='',ytDetT=performance.now();
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -347,7 +363,7 @@ const ytLeft=new Map();let ytBack=null,ytRaw='',ytTrackJs='',ytSeenSaved=0; // s
 async function ytPoll(){
  if(!YT.key)await ytPair();
  const tr=yt.track||{};
- const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipDiag||'-',ytRaw||'-',ytBack?Math.round((Date.now()-ytBack.since)/1000):'-'].join('|')));
+ const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipStat(),ytRaw||'-',ytBack?Math.round((Date.now()-ytBack.since)/1000):'-','c'+coverDiag,innerWidth+'x'+innerHeight+'@'+Math.round(devicePixelRatio*100)/100,'j'+jankRep].join('|')));
  const t=j.top,now=Date.now();ytRaw=t?t.id:'';
  if(t&&t.id!==yt.top){
   // YouTube renvoie parfois une version en retard de l'historique : un son qu'on vient de quitter
@@ -360,7 +376,7 @@ async function ytPoll(){
   }
   ytBack=null;if(yt.top)ytLeft.set(yt.top,now);
   for(const [k,v] of ytLeft)if(now-v>600000)ytLeft.delete(k);
-  yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start));
+  yt.start=now-yt.seen<120000?now:0;yt.top=t.id;ytDetT=performance.now();store.set('yt.top',t.id);store.set('yt.start',String(yt.start));
  }else ytBack=null;
  if(t){const js=JSON.stringify(t);if(js!==ytTrackJs){ytTrackJs=js;store.set('yt.track',js)}yt.track=t}
  yt.seen=now;if(now-ytSeenSaved>30000){ytSeenSaved=now;store.set('yt.seen',String(now))}
@@ -373,13 +389,18 @@ function ytError(e){
  if(c==='config')return'YouTube Music : '+(e.msg||'relais mal réglé');
  return''; // la TV reste un cadre : on ne montre pas les pannes passagères du relais
 }
-const ytDur=()=>(yt.track&&yt.track.dur)||240000;
-const ytLive=()=>!!(yt.track&&yt.start&&yt.start>spLast&&Date.now()<yt.start+ytDur()+15000);
+// L'historique ne dit pas quand tu mets en pause : on garde le son « en lecture » jusqu'à sa fin
+// prévue + 1 min de marge, pour qu'une pause suivie d'une reprise ne coupe pas l'affichage.
+const ytDur=()=>(yt.track&&yt.track.dur)||240000,YT_GRACE=60000;
+const ytLive=()=>!!(yt.track&&yt.start&&yt.start>spLast&&Date.now()<yt.start+ytDur()+YT_GRACE);
+let trackReady=Promise.resolve();
 function showYt(){
  const t=yt.track,id='yt:'+t.id;
  setPlay(true,Date.now()-yt.start,ytDur());
- if(id!==curId)showTrack({id,title:t.title||'',artist:t.artist||'',url:t.cover?ytUrl('/img','&u='+encodeURIComponent(t.cover)):''});
- clipOn(t.clip,Date.now()-yt.start);
+ if(id!==curId){clipHide();trackReady=showTrack({id,title:t.title||'',artist:t.artist||'',url:t.cover?ytUrl('/img','&u='+encodeURIComponent(t.cover)):''})}
+ // Le clip se charge une fois la pochette en place : le lecteur YouTube occupe beaucoup la TV
+ // pendant son chargement, la pochette et le titre changent ainsi tout de suite.
+ Promise.race([trackReady,wait(2500)]).then(()=>{const tr=yt.track;if(curId===id&&tr&&'yt:'+tr.id===id&&!spPlaying&&ytLive())clipOn(tr.clip,Date.now()-yt.start)});
 }
 
 /* ---------- clip vidéo YouTube dans la pochette (muet, en boucle) ; ?clips=0 pour le couper ---------- */
@@ -387,7 +408,11 @@ if(Q.has('clips'))store.set('clips',Q.get('clips')==='0'?'0':null);
 const CLIPS=store.get('clips')!=='0',clipBad=new Set();
 // Un seul lecteur YouTube, créé une fois puis réutilisé (loadVideoById) : bien plus rapide sur la TV
 // que de recréer un lecteur à chaque son.
-let ytApi=null,ytApiFail=0,clipPl=null,clipWrap=null,clipReady=null,clipCur=null,clipT0=0;
+let ytApi=null,ytApiFail=0,clipPl=null,clipWrap=null,clipReady=null,clipCur=null,clipT0=0,clipLoaded=false,clipM=null,clipBufT=0;
+const clipShow=on=>{if(clipWrap)clipWrap.classList.toggle('on',on)},secs=ms=>(ms/1000).toFixed(1);
+// diagnostic envoyé au relais : état, puis temps jusqu'au chargement (u), jusqu'à la lecture (s), depuis la détection du son (d), coupures (b), qualité
+function clipStat(){const m=clipM;if(!m||!clipCur)return clipDiag||'-';let q='';try{q=clipPl.getPlaybackQuality()}catch(e){}
+ return[clipDiag,'u'+(m.u||'-'),'s'+(m.s||'-'),'d'+(m.d||'-'),'b'+m.b,q].join(',')}
 function ytApiLoad(){return ytApi||(ytApi=new Promise((res,rej)=>{
  if(window.YT&&window.YT.Player)return res(window.YT);
  const fail=()=>{ytApi=null;ytApiFail=Date.now();rej(new Error('api'))};
@@ -403,22 +428,28 @@ function clipEnsure(api){
   events:{onReady:()=>{try{clipPl.mute()}catch(e){}res()},
    onStateChange:e=>{
     const id=(()=>{try{return clipPl.getVideoData().video_id}catch(_){return''}})();
-    if(id!==clipCur)return;
-    clipDiag='st'+e.data;
-    if(e.data===1){noCc(clipPl);clipDiag='st1@'+Math.round((Date.now()-clipT0)/1000);clipWrap.classList.add('on')}
-    else if(e.data===0){try{clipPl.seekTo(0,true);clipPl.playVideo()}catch(_){}} // en boucle
+    if(!id||id!==clipCur)return;
+    const s=e.data,m=clipM,t=performance.now();clipDiag='st'+s;
+    if(s===-1&&m&&!m.u)m.u=secs(t-clipT0);
+    if(s===1){clearTimeout(clipBufT);noCc(clipPl);clipShow(true);if(m&&!m.s){m.s=secs(t-clipT0);m.d=secs(t-ytDetT)}}
+    // la vidéo se recharge en cours de route : on montre la pochette plutôt qu'une image figée
+    else if(s===3&&m&&m.s){m.b++;clearTimeout(clipBufT);clipBufT=setTimeout(()=>{if(clipCur===id)clipShow(false)},1200)}
+    else if(s===0){try{clipPl.seekTo(0,true);clipPl.playVideo()}catch(_){}} // en boucle
+    else if(s===2&&m&&m.p++<3){try{clipPl.playVideo()}catch(_){}} // mise en pause par YouTube : on relance
    },
    onError:e=>{clipDiag='err'+(e&&e.data);if(clipCur){clipBad.add(clipCur);clipOff()}}}})});
 }
-function clipOff(){if(!clipCur)return;clipCur=null;if(clipWrap)clipWrap.classList.remove('on');try{clipPl&&clipPl.stopVideo()}catch(e){}}
+function clipOff(){clearTimeout(clipBufT);clipCur=null;clipShow(false);if(!clipLoaded)return;clipLoaded=false;try{clipPl&&clipPl.stopVideo()}catch(e){}}
+// changement de son : l'ancien clip disparaît tout de suite et se met en pause pendant le changement de pochette
+function clipHide(){clearTimeout(clipBufT);clipShow(false);if(!clipCur)return;clipCur=null;try{clipPl&&clipPl.pauseVideo()}catch(e){}}
 async function clipOn(vid,pos){
  if(!CLIPS||!vid||clipBad.has(vid)||Date.now()-ytApiFail<60000){clipOff();return}
  if(clipCur===vid)return;
- clipCur=vid;clipT0=Date.now();if(clipWrap)clipWrap.classList.remove('on');
+ clipCur=vid;clipT0=performance.now();clipM={u:0,s:0,d:0,b:0,p:0};clearTimeout(clipBufT);clipShow(false);
  clipDiag='api';let api;try{api=await ytApiLoad()}catch(e){clipDiag='api-fail';if(clipCur===vid)clipCur=null;return}
  await clipEnsure(api);if(clipCur!==vid)return;
  clipDiag='load';
- try{clipPl.mute();clipPl.loadVideoById({videoId:vid,startSeconds:Math.max(0,Math.round(pos/1000)+2)})}catch(e){clipDiag='load-fail'}
+ try{clipPl.mute();clipPl.loadVideoById({videoId:vid,startSeconds:Math.max(0,Math.round(pos/1000)+2)});clipLoaded=true}catch(e){clipDiag='load-fail'}
 }
 
 /* ---------- boucles : Spotify et YouTube Music interrogés chacun de leur côté, render() choisit quoi afficher ---------- */
@@ -534,7 +565,7 @@ setPlay(false,0,0);showTrack(IDLE);wake();
  if(store.get('rt')||ytOn())startLive();
  else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
  if(CLIPS&&ytOn())ytApiLoad().then(clipEnsure).catch(()=>{});
- setTimeout(checkUpdate,60000);setInterval(checkUpdate,600000);
+ setTimeout(checkUpdate,60000);setInterval(checkUpdate,180000);
 })();
 }
 </script>
