@@ -92,11 +92,6 @@ code{flex:1;padding:10px 12px;border-radius:10px;background:rgba(255,255,255,.08
 .err:empty{display:none}
 body:not(.m-live) .only-live,body.m-live .only-off{display:none}
 @media (prefers-reduced-motion:reduce){.eq i{animation:none}.vinyl{transition:none}}
-#ytlink{position:fixed;right:4vmin;bottom:4vmin;z-index:30;max-width:46vmin;display:flex;flex-direction:column;gap:1vmin;padding:2.6vmin 3vmin;border-radius:2vmin;background:rgba(10,10,14,.62);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);box-shadow:0 2vmin 6vmin rgba(0,0,0,.45);color:#fff;font-size:1.7vmin;line-height:1.35}
-#ytlink[hidden]{display:none}
-#ytlink b{font-size:2.2vmin}#ytlink em{font-style:normal;font-weight:700;color:#ff8fb1}
-#ytlink code{font:700 4.6vmin/1.1 ui-monospace,Consolas,monospace;letter-spacing:.12em;margin:.6vmin 0}
-#ytlink small{font-size:1.4vmin;opacity:.72}
 </style>
 </head>
 <body class="paused nomusic">
@@ -118,7 +113,6 @@ body:not(.m-live) .only-live,body.m-live .only-off{display:none}
 <div id="bar"><button id="b-spot">Spotify</button><button id="b-fs">Plein écran</button></div>
 <div id="toast"></div><div id="status"></div>
 
-<div id="ytlink" hidden><b>Relier YouTube Music</b><span>Sur ton téléphone, va sur <em data-l="url">google.com/device</em> et tape :</span><code data-l="code"></code><small>Choisis ton compte YouTube Music puis accepte. Si Google dit « application non validée » : Paramètres avancés › Accéder à Platine.</small></div>
 
 <div id="setup"><div class="card">
  <h2>Platine</h2>
@@ -342,31 +336,14 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p15';let clipDiag='';
+const PV='p16';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
  if(!r.ok||!j.ok||!j.key)throw{yt:j.error||r.status,msg:j.message};
  YT.key=j.key;store.set('ytkey',j.key);
 }
-// Connexion à Google, une seule fois : le code s'affiche sur la TV, on le tape sur le téléphone.
-let ytLink=null;
-function linkCard(on){const c=$('#ytlink');if(on){c.querySelector('[data-l=code]').textContent=ytLink.code;c.querySelector('[data-l=url]').textContent=ytLink.url.replace(/^https?:\/\/(www\.)?/,'')}c.hidden=!on}
-async function ytLinkStep(){
- const now=Date.now();
- if(!ytLink||now>ytLink.until){
-  const j=await ytGet('/setup/start');
-  ytLink={code:j.code,url:j.url,device:j.device,until:now+(j.expires||1800)*1000-5000,every:(j.interval||5)*1000,next:now+(j.interval||5)*1000};
-  linkCard(true);return;
- }
- if(now<ytLink.next)return;
- ytLink.next=now+ytLink.every;
- let j;try{j=await ytGet('/setup/poll','&d='+encodeURIComponent(ytLink.device))}
- catch(e){if(e.yt==='expired'||e.yt==='denied'){ytLink=null;return}throw e}
- if(j.slow)ytLink.every+=5000;
- if(j.done){ytLink=null;yt.link=false;yt.retry=0;yt.errs=0;linkCard(false);toast('YouTube Music est relié',3000)}
-}
-const ytLeft=new Map();let ytBack=null,ytRaw=''; // sons quittés récemment → heure où on les a quittés
+const ytLeft=new Map();let ytBack=null,ytRaw='',ytTrackJs='',ytSeenSaved=0; // sons quittés récemment → heure où on les a quittés
 async function ytPoll(){
  if(!YT.key)await ytPair();
  const tr=yt.track||{};
@@ -385,12 +362,12 @@ async function ytPoll(){
   for(const [k,v] of ytLeft)if(now-v>600000)ytLeft.delete(k);
   yt.start=now-yt.seen<120000?now:0;yt.top=t.id;store.set('yt.top',t.id);store.set('yt.start',String(yt.start));
  }else ytBack=null;
- if(t){yt.track=t;store.set('yt.track',JSON.stringify(t))}
- yt.seen=now;store.set('yt.seen',String(now));
+ if(t){const js=JSON.stringify(t);if(js!==ytTrackJs){ytTrackJs=js;store.set('yt.track',js)}yt.track=t}
+ yt.seen=now;if(now-ytSeenSaved>30000){ytSeenSaved=now;store.set('yt.seen',String(now))}
 }
 function ytError(e){
  const c=e&&e.yt;
- if(c==='setup'||c==='auth'){yt.link=true;yt.retry=0;return''}
+ if(c==='cookie')return yt.errs>=3?'YouTube Music : cookie à renouveler':'';
  if(c==='key'){if(yt.errs>=3){YT.key='';store.set('ytkey',null)}return yt.errs>=3?'YouTube Music : clé du relais refusée, nouvel appairage…':''}
  if(c==='paired')return'YouTube Music : le relais est déjà relié à un autre écran';
  if(c==='config')return'YouTube Music : '+(e.msg||'relais mal réglé');
@@ -475,16 +452,17 @@ async function ytLoop(){
  if(conn!=='live'||!ytOn())return;
  ytBusy=true;const t0=Date.now();
  try{
-  if(yt.link){try{await ytLinkStep();yt.msg=''}catch(e){yt.errs++;yt.msg=ytError(e)||'YouTube Music : connexion à Google impossible pour l’instant'}}
-  else if(Date.now()>=yt.retry){
+  if(Date.now()>=yt.retry){
    const before=yt.top+'|'+yt.start+'|'+(yt.track&&yt.track.clip);
    try{await ytPoll();yt.errs=0;yt.msg=''}catch(e){yt.errs++;yt.retry=Date.now()+Math.min(60000,3000*yt.errs);yt.msg=ytError(e)}
    if(conn==='live'&&before!==yt.top+'|'+yt.start+'|'+(yt.track&&yt.track.clip))render();
   }
  }finally{ytBusy=false}
  if(conn!=='live')return;
- // une requête par seconde (le temps de la requête compris) quand Spotify ne joue pas
- let wait=yt.link?1500:spPlaying?60000:Math.max(150,1000-(Date.now()-t0));
+ // une requête par seconde (le temps de la requête compris) quand Spotify ne joue pas,
+ // toutes les 2 s après 30 min sans musique (quota gratuit de Cloudflare : 100 000 requêtes par jour)
+ const idleFor=Date.now()-Math.max(spLast,yt.start?yt.start+ytDur():0);
+ let wait=spPlaying?60000:Math.max(150,(idleFor>1800000?2000:1000)-(Date.now()-t0));
  if(document.hidden)wait=Math.max(wait,15000);
  if(Date.now()<yt.retry)wait=Math.max(wait,yt.retry-Date.now());
  ytTimer=setTimeout(ytLoop,wait);
