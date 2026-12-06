@@ -342,7 +342,7 @@ let yt={top:store.get('yt.top'),start:+store.get('yt.start')||0,seen:+store.get(
 try{yt.track=JSON.parse(store.get('yt.track')||'null')}catch(e){}
 let spLast=+store.get('sp.last')||0; // dernière fois où Spotify jouait
 const ytUrl=(p,x='')=>YT.url+p+'?k='+encodeURIComponent(YT.key)+x;
-const PV='p12';let clipDiag='';
+const PV='p13';let clipDiag='';
 const ytGet=async(p,x,o)=>{const r=await fetch(ytUrl(p,x),{cache:'no-store',...o}),j=await r.json().catch(()=>({}));if(!r.ok||!j.ok)throw{yt:j.error||r.status,msg:j.message};return j};
 async function ytPair(){
  const r=await fetch(YT.url+'/pair',{method:'POST',cache:'no-store'}),j=await r.json().catch(()=>({}));
@@ -366,19 +366,20 @@ async function ytLinkStep(){
  if(j.slow)ytLink.every+=5000;
  if(j.done){ytLink=null;yt.link=false;yt.retry=0;yt.errs=0;linkCard(false);toast('YouTube Music est relié',3000)}
 }
-const ytLeft=new Map();let ytBack=null; // sons quittés récemment → heure où on les a quittés
+const ytLeft=new Map();let ytBack=null,ytRaw=''; // sons quittés récemment → heure où on les a quittés
 async function ytPoll(){
  if(!YT.key)await ytPair();
  const tr=yt.track||{};
- const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipDiag||'-'].join('|')));
- const t=j.top,now=Date.now();
+ const j=await ytGet('/now','&v='+PV+'&d='+encodeURIComponent([CLIPS?1:0,tr.type||'-',tr.clip||'-',clipDiag||'-',ytRaw||'-',ytBack?Math.round((Date.now()-ytBack.since)/1000):'-'].join('|')));
+ const t=j.top,now=Date.now();ytRaw=t?t.id:'';
  if(t&&t.id!==yt.top){
   // YouTube renvoie parfois une version en retard de l'historique : un son qu'on vient de quitter
-  // ne redevient le son en cours que s'il est confirmé 3 fois de suite (vrai retour en arrière).
+  // ne redevient le son en cours que s'il reste en tête assez longtemps (vrai retour en arrière).
   const left=ytLeft.get(t.id);
   if(left&&now-left<600000){
-   ytBack=ytBack&&ytBack.id===t.id?{id:t.id,n:ytBack.n+1}:{id:t.id,n:1};
-   if(ytBack.n<3){yt.seen=now;return}
+   ytBack=ytBack&&ytBack.id===t.id?ytBack:{id:t.id,since:now};
+   // quitté il y a moins d'une minute : il doit rester en tête 25 s sans interruption
+   if(now-ytBack.since<(now-left<60000?25000:4000)){yt.seen=now;return}
   }
   ytBack=null;if(yt.top)ytLeft.set(yt.top,now);
   for(const [k,v] of ytLeft)if(now-v>600000)ytLeft.delete(k);
@@ -431,34 +432,50 @@ async function clipOn(vid,pos){
    onError:e=>{clipDiag='err'+(e&&e.data);clipBad.add(vid);if(clip.id===vid)clipOff()}}});
 }
 
-/* ---------- boucle : Spotify s'il joue, sinon YouTube Music s'il vient de lancer un titre ---------- */
-async function poll(){
- if(conn!=='live')return;
- const sp=await spPoll();if(conn!=='live')return;
- let now=Date.now();const spPlaying=!!(sp.j&&sp.j.is_playing&&sp.j.item);
- if(spPlaying){spLast=now;store.set('sp.last',String(now))}
- if(ytOn()){
-  const every=spPlaying?60000:900; // YouTube Music vérifié chaque seconde quand Spotify ne joue pas
-  if(yt.link){
-   try{await ytLinkStep();yt.msg=''}catch(e){yt.errs++;yt.msg=ytError(e)||'YouTube Music : connexion à Google impossible pour l’instant'}
-   if(conn!=='live')return;
-  }else if(now>=yt.retry&&now-yt.seen>=every){
-   try{await ytPoll();yt.errs=0;yt.msg=''}
-   catch(e){yt.errs++;yt.retry=Date.now()+Math.min(60000,3000*yt.errs);yt.msg=ytError(e)}
-   if(conn!=='live')return;
-  }
- }
- let next;
+/* ---------- boucles : Spotify et YouTube Music interrogés chacun de leur côté, render() choisit quoi afficher ---------- */
+let spRes={none:1},spPlaying=false,ytTimer=0,ytBusy=false;
+function render(){
+ const sp=spRes;let next;
  if(spPlaying)next=handle(sp.j);
  else if(ytOn()&&ytLive()){showYt();next=1500}
  else if(sp.err)next=sp.next||1500; // Spotify ne dit rien : on garde l'affichage
  else if(sp.j&&sp.j.item&&!(String(curId).startsWith('yt:')&&yt.start>spLast))next=handle(sp.j); // Spotify en pause
  else{idle();next=sp.next||4000}
  if(!(!spPlaying&&ytOn()&&ytLive()))clipOff();
- if(!spPlaying&&ytOn())next=Math.min(next,1000);
  setStatus(spMsg||(spPlaying?'':yt.msg));
+ return next;
+}
+async function poll(){
+ if(conn!=='live')return;
+ const sp=await spPoll();if(conn!=='live')return;
+ const now=Date.now(),was=spPlaying;
+ spRes=sp;spPlaying=!!(sp.j&&sp.j.is_playing&&sp.j.item);
+ if(spPlaying){spLast=now;store.set('sp.last',String(now))}
+ let next=render();
+ if(!spPlaying&&ytOn())next=Math.min(next,1500);
  if(document.hidden)next=Math.max(next,15000);
  clearTimeout(timer);timer=setTimeout(poll,next);
+ // Spotify vient de s'arrêter : on regarde YouTube Music tout de suite
+ if(ytOn()&&!ytBusy&&(!ytTimer||(was&&!spPlaying))){clearTimeout(ytTimer);ytLoop()}
+}
+async function ytLoop(){
+ ytTimer=0;
+ if(conn!=='live'||!ytOn())return;
+ ytBusy=true;const t0=Date.now();
+ try{
+  if(yt.link){try{await ytLinkStep();yt.msg=''}catch(e){yt.errs++;yt.msg=ytError(e)||'YouTube Music : connexion à Google impossible pour l’instant'}}
+  else if(Date.now()>=yt.retry){
+   const before=yt.top+'|'+yt.start+'|'+(yt.track&&yt.track.clip);
+   try{await ytPoll();yt.errs=0;yt.msg=''}catch(e){yt.errs++;yt.retry=Date.now()+Math.min(60000,3000*yt.errs);yt.msg=ytError(e)}
+   if(conn==='live'&&before!==yt.top+'|'+yt.start+'|'+(yt.track&&yt.track.clip))render();
+  }
+ }finally{ytBusy=false}
+ if(conn!=='live')return;
+ // une requête par seconde (le temps de la requête compris) quand Spotify ne joue pas
+ let wait=yt.link?1500:spPlaying?60000:Math.max(150,1000-(Date.now()-t0));
+ if(document.hidden)wait=Math.max(wait,15000);
+ if(Date.now()<yt.retry)wait=Math.max(wait,yt.retry-Date.now());
+ ytTimer=setTimeout(ytLoop,wait);
 }
 function startLive(){clearTimeout(demoT);setConn('live');closeSetup();wake();clearTimeout(timer);poll()}
 
@@ -514,6 +531,7 @@ setPlay(false,0,0);showTrack(IDLE);wake();
 (async()=>{
  try{await handleCallback()}catch(e){err('Impossible de joindre Spotify pour finir la connexion.')}
  if(store.get('rt')||ytOn())startLive();
+ if(CLIPS&&ytOn())ytApiLoad().catch(()=>{});
  else if(!store.get('seen')||$('#err').textContent)openSetup($('#err').textContent);
 })();
 }
